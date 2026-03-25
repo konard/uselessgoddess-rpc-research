@@ -4,7 +4,7 @@ use std::mem::size_of;
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 use shai::Router;
 use shai::extract::*;
-use shai::rpc::{self, Frame, Message};
+use shai::rpc::{self, Flags, Frame, Message, Status};
 use tower::{Service, ServiceBuilder, ServiceExt};
 
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
@@ -37,7 +37,7 @@ fn bench_router_throughput(c: &mut Criterion) {
 
     let payload =
         rpc::Serialize::serialize_to_bytes(&SmallRequest { id: 42, data: [1u8; 32] }).unwrap();
-    let frame = Frame { id: SmallRequest::ID, flags: 0, status: 0, payload };
+    let frame = Frame::new(SmallRequest::ID, Flags::EMPTY, Status::Ok, payload);
 
     let mut group = c.benchmark_group("RPC Router");
     group.throughput(Throughput::ElementsAndBytes {

@@ -10,12 +10,12 @@ pub use rpc::Message;
 macro_rules! rpc {
     ( $( $id:literal : $req:ty => $res:ty ),* $(,)? ) => {$(
         impl $crate::rpc::Message for $req {
-            const ID: u16 = $id;
+            const ID: $crate::rpc::MessageId = $crate::rpc::MessageId::request($id);
             type Response = $res;
         }
 
         impl $crate::rpc::Message for $res {
-            const ID: u16 = $id | 0x8000;
+            const ID: $crate::rpc::MessageId = $crate::rpc::MessageId::response($id);
             type Response = ();
         }
     )*};

@@ -1,5 +1,7 @@
 use std::marker::PhantomData;
 
+use bytes::Bytes;
+
 use super::util;
 use crate::Message;
 use crate::router::FromRequest;
@@ -11,7 +13,7 @@ pub struct RequestContext<S> {
 }
 
 pub trait ErasedHandler<S>: Send + Sync {
-    fn handle(&self, ctx: RequestContext<S>) -> util::BoxFuture<'static, rpc::Result<Frame>>;
+    fn handle(&self, ctx: RequestContext<S>) -> util::BoxFuture<'static, rpc::Result<Bytes>>;
 }
 
 pub trait Handler<M: Message, S, T>: Clone + Send + Sync + 'static {
@@ -37,16 +39,10 @@ where
     H: Handler<M, S, T>,
     S: Send + Sync + 'static,
 {
-    fn handle(&self, ctx: RequestContext<S>) -> util::BoxFuture<'static, rpc::Result<Frame>> {
+    fn handle(&self, ctx: RequestContext<S>) -> util::BoxFuture<'static, rpc::Result<Bytes>> {
         let fut = self.handler.clone().call(ctx);
 
-        Box::pin(async move {
-            use crate::rpc::Serialize as _;
-
-            let response = fut.await?;
-            let payload = response.serialize_to_bytes()?;
-            Ok(Frame { id: M::Response::ID, flags: 0, status: 0, payload })
-        })
+        Box::pin(async move { crate::rpc::Serialize::serialize_to_bytes(&fut.await?) })
     }
 }
 

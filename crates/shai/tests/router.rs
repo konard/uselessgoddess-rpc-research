@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use shai::extract::{Archive, State};
-use shai::rpc::Message;
+use shai::rpc::{Flags, Message, MessageId, Status};
 use shai::{Router, rpc};
 use tower::ServiceExt;
 
@@ -29,10 +29,8 @@ async fn test_router_ping_pong() {
     let request_data = Ping(32);
     let payload = rpc::Serialize::serialize_to_bytes(&request_data).unwrap();
 
-    let response_frame = router
-        .oneshot(rpc::Frame { id: Ping::ID, flags: 0, status: 0, payload })
-        .await
-        .expect("RPC failed");
+    let request_frame = rpc::Frame::new(Ping::ID, Flags::EMPTY, Status::Ok, payload);
+    let response_frame = router.oneshot(request_frame).await.unwrap();
 
     assert_eq!(response_frame.id, Pong::ID);
 
@@ -45,12 +43,11 @@ async fn test_router_ping_pong() {
 async fn test_not_found() {
     let router = Router::new(Arc::new(()));
 
-    let ghost_frame = rpc::Frame { id: 999, flags: 0, status: 0, payload: Bytes::new() };
+    let ghost_frame =
+        rpc::Frame::new(MessageId::request(999), Flags::EMPTY, Status::Ok, Bytes::new())
+            .with_trace([1; 16]);
+    let response = router.oneshot(ghost_frame).await.unwrap();
 
-    let result = router.oneshot(ghost_frame).await;
-
-    match result {
-        Err(rpc::Error::NotFound(id)) => assert_eq!(id, 999),
-        _ => panic!("Should return NotFound error"),
-    }
+    assert_eq!(response.status, Status::NotFound);
+    assert_eq!(response.trace_id, [1; 16]);
 }

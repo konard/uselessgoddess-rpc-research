@@ -1,6 +1,9 @@
+mod frame;
+
 use std::convert::Infallible;
 
 use bytes::Bytes;
+pub use frame::{Flags, MessageId, Status};
 
 /// Message wire format (little-endian):
 /// ```text
@@ -18,10 +21,22 @@ use bytes::Bytes;
 /// ```
 #[derive(Debug, Clone)]
 pub struct Frame {
-    pub id: u16,
-    pub flags: u8,
-    pub status: u8,
+    pub id: MessageId,
+    pub flags: Flags,
+    pub status: Status,
+    pub trace_id: [u8; 16],
     pub payload: Bytes,
+}
+
+impl Frame {
+    pub fn new(id: MessageId, flags: Flags, status: Status, payload: Bytes) -> Self {
+        Self { id, flags, status, trace_id: [0; 16], payload }
+    }
+
+    pub fn with_trace(mut self, trace_id: [u8; 16]) -> Self {
+        self.trace_id = trace_id;
+        self
+    }
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
@@ -44,18 +59,28 @@ impl From<Infallible> for Error {
     }
 }
 
+impl From<&Error> for Status {
+    fn from(err: &Error) -> Self {
+        match err {
+            Error::NotFound(_) => Status::NotFound,
+            Error::Decode => Status::DecodeError,
+            Error::Encode => Status::EncodeError,
+            Error::Internal(_) => Status::InternalError,
+        }
+    }
+}
+
 pub trait Message: Archive + Serialize {
-    const ID: u16;
+    const ID: MessageId;
 
     type Response: Message;
 }
 
 impl Message for () {
-    const ID: u16 = 0xFFFF;
+    const ID: MessageId = MessageId::response(0x7FFF);
 
     type Response = ();
 }
-
 pub trait Archive: Send + Sync + 'static {
     type Archived: 'static;
 

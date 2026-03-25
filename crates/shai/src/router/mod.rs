@@ -5,13 +5,14 @@ mod util;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 
+use bytes::Bytes;
 use context::ErasedHandler;
 pub use context::{Handler, RequestContext, TypedHandler};
 pub use extract::FromRequest;
 
-use crate::rpc;
+use crate::rpc::{self, Flags, MessageId, Status};
 
-type Routes<S> = rustc_hash::FxHashMap<u16, Arc<dyn ErasedHandler<S>>>;
+type Routes<S> = rustc_hash::FxHashMap<MessageId, Arc<dyn ErasedHandler<S>>>;
 
 #[derive(Clone)]
 pub struct Router<S> {
@@ -51,13 +52,28 @@ impl<S: Clone + Send + Sync + 'static> tower::Service<rpc::Frame> for Router<S> 
     }
 
     fn call(&mut self, req: rpc::Frame) -> Self::Future {
+        let mut frame = rpc::Frame {
+            id: req.id.into_response(),
+            flags: Flags::EMPTY,
+            status: Status::Ok,
+            trace_id: req.trace_id,
+            payload: Bytes::new(),
+        };
+
         if let Some(handler) = self.routes.get(&req.id) {
             let handler = Arc::clone(handler);
             let ctx = RequestContext { frame: req, state: self.state.clone() };
 
-            Box::pin(async move { handler.handle(ctx).await })
+            Box::pin(async move {
+                match handler.handle(ctx).await {
+                    Ok(payload) => frame.payload = payload,
+                    Err(e) => frame.status = Status::from(&e),
+                }
+                Ok(frame)
+            })
         } else {
-            Box::pin(std::future::ready(Err(rpc::Error::NotFound(req.id))))
+            frame.status = rpc::Status::NotFound;
+            Box::pin(std::future::ready(Ok(frame)))
         }
     }
 }
