@@ -2,6 +2,7 @@
 
 mod router;
 pub mod rpc;
+pub mod transport;
 
 pub use router::{Handler, Router, extract};
 pub use rpc::Message;

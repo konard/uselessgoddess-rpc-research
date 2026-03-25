@@ -4,6 +4,10 @@ pub struct MessageId(u16);
 impl MessageId {
     pub const RESPONSE_MASK: u16 = 0x8000;
 
+    pub const fn from_u16(id: u16) -> Self {
+        Self(id)
+    }
+
     pub const fn request(id: u16) -> Self {
         assert!(id < Self::RESPONSE_MASK);
         Self(id)

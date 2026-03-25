@@ -6,10 +6,11 @@ members = ["crates/*"]
 edition = "2024"
 
 [workspace.dependencies]
+rkyv = { version = "0.8", features = ["little_endian"] }
 bytes = { version = "1.7", features = [] }
 tower = { version = "0.5" }
 tokio = { version = "1.50", features = ["full"] }
-rkyv = { version = "0.8", features = ["little_endian"] }
+tokio-util = { version = "0.7", features = ["codec"] }
 
 futures = { version = "0.3" }
 

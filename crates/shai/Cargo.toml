@@ -4,10 +4,11 @@ version = "0.0.0"
 edition = "2024"
 
 [dependencies]
+rkyv = { workspace = true }
 bytes = { workspace = true }
 tower = { workspace = true, features = ["util", "limit"] }
 tokio = { workspace = true }
-rkyv = { workspace = true }
+tokio-util = { workspace = true }
 
 futures = { workspace = true }
 
