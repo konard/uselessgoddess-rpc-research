@@ -1,0 +1,10 @@
+[package]
+name = "shai"
+version = "0.0.0"
+edition = "2024"
+
+[dependencies]
+bytes = { workspace = true }
+tower = { workspace = true }
+tokio = { workspace = true }
+rkyv = { workspace = true }
