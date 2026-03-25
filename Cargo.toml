@@ -9,4 +9,8 @@ edition = "2024"
 bytes = { version = "1.7", features = [] }
 tower = { version = "0.5", features = [] }
 tokio = { version = "1.50", features = [] }
-rkyv = { version = "0.8", features = ["little-endian"] }
+rkyv = { version = "0.8", features = ["little_endian"] }
+
+futures = { version = "0.3" }
+
+thiserror = { version = "2.0"}

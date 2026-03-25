@@ -1,0 +1,53 @@
+use std::marker::PhantomData;
+use std::sync::Arc;
+
+use bytes::Bytes;
+
+use crate::router::RequestContext;
+use crate::rpc;
+
+pub trait FromRequest<S>: Sized + Send + 'static {
+    type Reject: Into<rpc::Error>;
+
+    fn from_request(
+        ctx: &RequestContext<S>,
+    ) -> impl std::future::Future<Output = Result<Self, Self::Reject>> + Send;
+}
+
+pub struct State<S>(pub Arc<S>);
+
+impl<S: Send + Sync + 'static> FromRequest<S> for State<S> {
+    type Reject = rpc::Error; // TODO: use infallible or never type 
+
+    async fn from_request(ctx: &RequestContext<S>) -> Result<Self, Self::Reject> {
+        Ok(State(Arc::clone(&ctx.state)))
+    }
+}
+
+pub struct Archive<M> {
+    bytes: Bytes,
+    _marker: PhantomData<M>,
+}
+
+impl<S: Send + Sync + 'static, M: rpc::Message> FromRequest<S> for Archive<M> {
+    type Reject = rpc::Error;
+
+    async fn from_request(ctx: &RequestContext<S>) -> Result<Self, Self::Reject> {
+        Ok(Archive { bytes: ctx.frame.payload.clone(), _marker: PhantomData })
+    }
+}
+
+pub struct Rpc<M>(pub M);
+
+impl<S: Send + Sync + 'static, M> FromRequest<S> for Rpc<M>
+where
+    M: rpc::Message + rpc::Archive + rpc::Deserialize<rpc::Error>,
+{
+    type Reject = rpc::Error;
+
+    async fn from_request(ctx: &RequestContext<S>) -> Result<Self, Self::Reject> {
+        let archived = M::access_bytes(&ctx.frame.payload)?;
+        let message = M::deserialize(archived).map_err(|_| rpc::Error::Decode)?;
+        Ok(Rpc(message))
+    }
+}
