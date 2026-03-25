@@ -1,81 +1,63 @@
-mod extract;
+mod context;
+pub mod extract;
+mod util;
 
-use std::marker::PhantomData;
-use std::pin::Pin;
 use std::sync::Arc;
+use std::task::{Context, Poll};
 
-use extract::FromRequest;
+use context::ErasedHandler;
+pub use context::{Handler, RequestContext, TypedHandler};
+pub use extract::FromRequest;
 
-use crate::Message;
-use crate::rpc::{self, Error, Frame};
+use crate::rpc;
 
-pub struct RequestContext<S> {
-    pub frame: Frame,
-    pub state: Arc<S>,
+type Routes<S> = rustc_hash::FxHashMap<u16, Arc<dyn ErasedHandler<S>>>;
+
+#[derive(Clone)]
+pub struct Router<S> {
+    routes: Arc<Routes<S>>,
+    state: S,
 }
 
-pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+impl<S: Send + Sync + 'static> Router<S> {
+    pub fn new(state: S) -> Self {
+        Self { routes: Arc::new(Routes::default()), state }
+    }
 
-trait ErasedHandler<S>: Send + Sync {
-    fn handle(&self, ctx: RequestContext<S>) -> BoxFuture<'static, rpc::Result<Frame>>;
-}
+    pub fn route<M, T, H>(mut self, handler: H) -> Self
+    where
+        M: rpc::Message,
+        H: Handler<M, S, T>,
+        T: 'static,
+    {
+        let erased = Arc::new(TypedHandler::<M, H, T>::new(handler));
 
-pub trait Handler<M: Message, S, T>: Clone + Send + Sync + 'static {
-    type Future: Future<Output = rpc::Result<M::Response>> + Send + 'static;
+        Arc::get_mut(&mut self.routes)
+            .expect("Cannot add routes after router is shared")
+            .insert(M::ID, erased);
 
-    fn call(self, ctx: RequestContext<S>) -> Self::Future;
-}
-
-struct TypedHandler<M, H, T> {
-    handler: H,
-    _marker: PhantomData<fn() -> (M, T)>,
-}
-
-impl<M, S, H, T> ErasedHandler<S> for TypedHandler<M, H, T>
-where
-    M: Message,
-    H: Handler<M, S, T>,
-    S: Send + Sync + 'static,
-{
-    fn handle(&self, ctx: RequestContext<S>) -> BoxFuture<'static, rpc::Result<Frame>> {
-        let fut = self.handler.clone().call(ctx);
-
-        Box::pin(async move {
-            use crate::rpc::Serialize as _;
-
-            let response = fut.await?;
-            let payload = response.serialize_to_bytes()?;
-            Ok(Frame { id: M::Response::ID, flags: 0, status: 0, payload })
-        })
+        self
     }
 }
 
-macro_rules! impl_handler {
-    ( $($ty:ident),* ) => {
-        #[allow(non_snake_case, unused_variables)]
-        impl<M, S, F, Fut, $($ty,)*> Handler<M, S, ($($ty,)*)> for F
-        where
-            M: Message,
-            S: Send + Sync + 'static,
-            F: Fn($($ty,)*) -> Fut + Clone + Send + Sync + 'static,
-            Fut: Future<Output = rpc::Result<M::Response>> + Send,
-            $( $ty: FromRequest<S> + Send, )*
-        {
-            type Future = BoxFuture<'static, rpc::Result<M::Response>>;
+// TODO: use alternative of `axum::FromRef` to avoid explicit `Clone`
+impl<S: Clone + Send + Sync + 'static> tower::Service<rpc::Frame> for Router<S> {
+    type Response = rpc::Frame;
+    type Error = rpc::Error;
+    type Future = util::BoxFuture<'static, rpc::Result<rpc::Frame>>;
 
-            fn call(self, ctx: RequestContext<S>) -> Self::Future {
-                Box::pin(async move {
-                    $(
-                        let $ty = $ty::from_request(&ctx).await.map_err(Into::into)?;
-                    )*
-                    (self)($($ty,)*).await
-                })
-            }
+    fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn call(&mut self, req: rpc::Frame) -> Self::Future {
+        if let Some(handler) = self.routes.get(&req.id) {
+            let handler = Arc::clone(handler);
+            let ctx = RequestContext { frame: req, state: self.state.clone() };
+
+            Box::pin(async move { handler.handle(ctx).await })
+        } else {
+            Box::pin(std::future::ready(Err(rpc::Error::NotFound(req.id))))
         }
-    };
+    }
 }
-
-impl_handler!();
-impl_handler!(T1);
-impl_handler!(T1, T2);
-impl_handler!(T1, T2, T3);

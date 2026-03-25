@@ -1,3 +1,5 @@
+use std::convert::Infallible;
+
 use bytes::Bytes;
 
 /// Message wire format (little-endian):
@@ -14,6 +16,7 @@ use bytes::Bytes;
 /// |                            Payload                            |
 /// +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
 /// ```
+#[derive(Debug, Clone)]
 pub struct Frame {
     pub id: u16,
     pub flags: u8,
@@ -35,6 +38,12 @@ pub enum Error {
     Internal(String),
 }
 
+impl From<Infallible> for Error {
+    fn from(value: Infallible) -> Self {
+        match value {}
+    }
+}
+
 pub trait Message: Archive + Serialize {
     const ID: u16;
 
@@ -47,24 +56,16 @@ impl Message for () {
     type Response = ();
 }
 
-macro_rules! rpc {
-    ( $( $id:literal : $req:ty => $res:ty ),* $(,)? ) => {$(
-        impl Message for $req {
-            const ID: u16 = $id;
-            type Response = $res;
-        }
-
-        impl Message for $res {
-            const ID: u16 = $id | 0x8000;
-            type Response = ();
-        }
-    )*};
-}
-
 pub trait Archive: Send + Sync + 'static {
     type Archived: 'static;
 
     fn access_bytes(bytes: &[u8]) -> Result<&Self::Archived, Error>;
+
+    /// # Safety
+    ///
+    /// The byte slice must represent a valid archived type when accessed at the
+    /// default root position. See the [rkyv docs](rkyv::api)
+    unsafe fn access_unchecked(bytes: &[u8]) -> &Self::Archived;
 }
 
 #[rustfmt::skip]
@@ -81,6 +82,11 @@ where
     fn access_bytes(bytes: &[u8]) -> Result<&Self::Archived, Error> {
         rkyv::access::<Self::Archived, rkyv::rancor::Error>(bytes)
             .map_err(|_| Error::Decode)
+    }
+
+    #[inline]
+    unsafe fn access_unchecked(bytes: &[u8]) -> &Self::Archived {
+        unsafe { rkyv::access_unchecked(bytes) }
     }
 }
 
