@@ -67,7 +67,12 @@ impl<S: Clone + Send + Sync + 'static> tower::Service<rpc::Frame> for Router<S> 
             Box::pin(async move {
                 match handler.handle(ctx).await {
                     Ok(payload) => frame.payload = payload,
-                    Err(e) => frame.status = Status::from(&e),
+                    Err(err) => {
+                        frame.status = Status::from(&err);
+                        if let rpc::Error::Internal(msg) = err {
+                            frame.payload = Bytes::from(msg);
+                        }
+                    }
                 }
                 Ok(frame)
             })
