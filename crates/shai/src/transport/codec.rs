@@ -5,6 +5,16 @@ use tokio_util::codec::{Decoder, Encoder};
 
 use crate::rpc::{Flags, Frame, MessageId, Status};
 
+/// Both [`FrameCodec::encode`] and the zero-copy QUIC writer use this to
+/// guarantee a single source of truth for field order and endianness.
+pub fn encode_header(frame: &Frame, payload_len: usize, out: &mut [u8; FrameCodec::HEADER_SIZE]) {
+    out[0..2].copy_from_slice(&frame.id.as_u16().to_le_bytes());
+    out[2] = frame.flags.as_u8();
+    out[3] = frame.status.as_u8();
+    out[4..8].copy_from_slice(&(payload_len as u32).to_le_bytes());
+    out[8..24].copy_from_slice(&frame.trace_id);
+}
+
 pub struct FrameCodec {
     max_frame_size: usize,
 }
@@ -13,9 +23,6 @@ impl FrameCodec {
     /// ID (2) + Flags (1) + Status (1) + Length (4) + TraceID (16) = 24.
     pub const HEADER_SIZE: usize = 24;
     pub const DEFAULT_MAX_SIZE: usize = 16 * 1024 * 1024;
-    /// Initial `FramedRead`/`FramedWrite` buffer capacity. Large enough to hold a
-    /// typical application payload in a single allocation, avoiding repeated
-    /// `BytesMut` realloc+copy as 300 KiB–1 MiB frames stream in.
     pub const DEFAULT_BUFFER_CAPACITY: usize = 256 * 1024;
 
     pub fn new() -> Self {
@@ -51,11 +58,9 @@ impl Encoder<Frame> for FrameCodec {
 
         dst.reserve(Self::HEADER_SIZE + payload_len);
 
-        dst.put_u16_le(item.id.as_u16());
-        dst.put_u8(item.flags.as_u8());
-        dst.put_u8(item.status.as_u8());
-        dst.put_u32_le(payload_len as u32);
-        dst.put_slice(&item.trace_id);
+        let mut header = [0u8; Self::HEADER_SIZE];
+        encode_header(&item, payload_len, &mut header);
+        dst.put_slice(&header);
         dst.put(item.payload);
 
         Ok(())

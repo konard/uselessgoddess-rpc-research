@@ -10,7 +10,7 @@ use super::Error;
 use crate::IntoTransport;
 use crate::router::Router;
 use crate::rpc::Frame;
-use crate::transport::codec::FrameCodec;
+use crate::transport::codec::{self, FrameCodec};
 
 /// Write a [`Frame`] to a QUIC send stream without an intermediate encoding buffer.
 ///
@@ -19,13 +19,13 @@ use crate::transport::codec::FrameCodec;
 /// are queued via a single `write_all_chunks` call — one mutex acquisition,
 /// no copy of the payload into an intermediate `BytesMut`.
 async fn write_frame(send: &mut quinn::SendStream, frame: Frame) -> Result<(), Error> {
+    let payload_len = frame.payload.len();
+    if payload_len > FrameCodec::DEFAULT_MAX_SIZE {
+        return Err(Error::PayloadTooLarge(payload_len));
+    }
+
     let mut header = [0u8; FrameCodec::HEADER_SIZE];
-    let payload_len = frame.payload.len() as u32;
-    header[0..2].copy_from_slice(&frame.id.as_u16().to_le_bytes());
-    header[2] = frame.flags.as_u8();
-    header[3] = frame.status.as_u8();
-    header[4..8].copy_from_slice(&payload_len.to_le_bytes());
-    header[8..24].copy_from_slice(&frame.trace_id);
+    codec::encode_header(&frame, payload_len, &mut header);
     let mut chunks = [Bytes::copy_from_slice(&header), frame.payload];
     send.write_all_chunks(&mut chunks).await?;
     send.finish()?;

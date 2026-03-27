@@ -19,6 +19,9 @@ pub enum Error {
     #[error("QUIC close stream: {0}")]
     Closed(#[from] quinn::ClosedStream),
 
+    #[error("Payload too large: {0}")]
+    PayloadTooLarge(usize),
+
     #[error("Stream closed unexpectedly before reading response")]
     UnexpectedEnd,
 }

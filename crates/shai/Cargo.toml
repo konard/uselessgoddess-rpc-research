@@ -28,3 +28,7 @@ rcgen = { workspace = true }
 [[bench]]
 name = "router"
 harness = false
+
+[[bench]]
+name = "frame_encode"
+harness = false
