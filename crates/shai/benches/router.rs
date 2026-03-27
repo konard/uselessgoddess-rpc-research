@@ -2,9 +2,9 @@ use std::hint::black_box;
 use std::mem::size_of;
 
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
-use shai::Router;
 use shai::extract::*;
 use shai::rpc::{self, Flags, Frame, Message, Status};
+use shai::{Router, fake};
 use tower::{Service, ServiceBuilder, ServiceExt};
 
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
@@ -38,6 +38,7 @@ fn bench_router_throughput(c: &mut Criterion) {
     let payload =
         rpc::Serialize::serialize_to_bytes(&SmallRequest { id: 42, data: [1u8; 32] }).unwrap();
     let frame = Frame::new(SmallRequest::ID, Flags::EMPTY, Status::Ok, payload);
+    let peer = fake::Session::new().into_peer();
 
     let mut group = c.benchmark_group("RPC Router");
     group.throughput(Throughput::ElementsAndBytes {
@@ -49,9 +50,10 @@ fn bench_router_throughput(c: &mut Criterion) {
         b.to_async(&rt).iter(|| {
             let mut svc = app.clone();
             let input = frame.clone();
+            let peer = peer.clone();
 
             async move {
-                let response = svc.ready().await.unwrap().call(input).await.unwrap();
+                let response = svc.ready().await.unwrap().call((peer, input)).await.unwrap();
                 black_box(response);
             }
         });

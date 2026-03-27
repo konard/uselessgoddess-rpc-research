@@ -1,11 +1,6 @@
-mod client;
-mod server;
+mod peer;
 
-use bytes::Bytes;
-pub use client::Client;
-pub use server::Server;
-
-use crate::rpc::{self, Status};
+pub use peer::{Endpoint, Peer};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -24,18 +19,6 @@ pub enum Error {
     #[error("QUIC close stream: {0}")]
     Closed(#[from] quinn::ClosedStream),
 
-    #[error("IO/Codec error: {0}")]
-    Io(#[from] std::io::Error),
-
-    #[error("Serialization error: {0}")]
-    Serialization(rpc::Error),
-
-    #[error("Deserialization error: {0}")]
-    Deserialization(rpc::Error),
-
     #[error("Stream closed unexpectedly before reading response")]
     UnexpectedEnd,
-
-    #[error("RPC Error - Status: {status:?}, Details: {payload:?}")]
-    Rpc { status: Status, payload: Bytes },
 }

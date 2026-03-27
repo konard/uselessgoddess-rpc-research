@@ -2,10 +2,9 @@ use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::sync::Arc;
 
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
-use shai::Router;
 use shai::extract::{Archive, State};
-use shai::rpc;
 use shai::transport::quic;
+use shai::{Error, Peer, Router, rpc};
 
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
 #[derive(Debug, PartialEq)]
@@ -68,34 +67,36 @@ async fn quic_e2e_rpc() {
     let (server_config, client_config) = generate_dummy_tls();
 
     let addr = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0));
-    let server = quic::Server::bind(addr, server_config).expect("Failed to bind server");
+    let server = quic::Endpoint::bind(addr, server_config).expect("Failed to bind server");
 
-    let bound_addr = server.endpoint().local_addr().unwrap();
+    let bound_addr = server.local_addr().unwrap();
 
     let router = Router::new(10u64).route::<FarmTask, _, _>(handle);
     tokio::spawn(async move {
         server.serve(router).await;
     });
 
-    let mut client_endpoint =
-        quinn::Endpoint::client(SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0))).unwrap();
-    client_endpoint.set_default_client_config(client_config);
+    let client_endpoint = quic::Endpoint::client(
+        SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0)),
+        client_config,
+    )
+    .unwrap();
 
-    let client = quic::Client::connect(&mut client_endpoint, bound_addr, "localhost")
-        .await
-        .expect("Failed to connect");
+    let quic_peer =
+        client_endpoint.connect(bound_addr, "localhost").await.expect("Failed to connect");
+    let peer = Peer::new(quic_peer);
 
     let request = FarmTask { node_id: 1, task_size: 5 };
     let trace_id = [7u8; 16];
 
-    let response = client.call_with_trace(&request, trace_id).await.expect("RPC call failed");
+    let response = peer.call_with_trace(&request, trace_id).await.unwrap();
     assert_eq!(response.processed, 50);
 
     let bad_request = FarmTask { node_id: 999, task_size: 5 };
-    let bad_response = client.call(&bad_request).await;
+    let bad_response = peer.call(&bad_request).await;
 
     match bad_response {
-        Err(quic::Error::Rpc { status, payload }) => {
+        Err(Error::Status { status, payload }) => {
             assert_eq!(status, rpc::Status::InternalError);
             assert_eq!(payload.as_ref(), b"Bad node ID");
         }

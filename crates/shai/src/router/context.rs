@@ -2,18 +2,19 @@ use std::marker::PhantomData;
 
 use bytes::Bytes;
 
-use super::util;
 use crate::Message;
 use crate::router::FromRequest;
 use crate::rpc::{self, Frame};
+use crate::util::BoxFuture;
 
 pub struct RequestContext<S> {
+    pub peer: crate::Peer,
     pub frame: Frame,
     pub state: S,
 }
 
 pub trait ErasedHandler<S>: Send + Sync {
-    fn handle(&self, ctx: RequestContext<S>) -> util::BoxFuture<'static, rpc::Result<Bytes>>;
+    fn handle(&self, ctx: RequestContext<S>) -> BoxFuture<'static, rpc::Result<Bytes>>;
 }
 
 pub trait Handler<M: Message, S, T>: Clone + Send + Sync + 'static {
@@ -39,7 +40,7 @@ where
     H: Handler<M, S, T>,
     S: Send + Sync + 'static,
 {
-    fn handle(&self, ctx: RequestContext<S>) -> util::BoxFuture<'static, rpc::Result<Bytes>> {
+    fn handle(&self, ctx: RequestContext<S>) -> BoxFuture<'static, rpc::Result<Bytes>> {
         let fut = self.handler.clone().call(ctx);
 
         Box::pin(async move { crate::rpc::Serialize::serialize_to_bytes(&fut.await?) })
@@ -57,7 +58,7 @@ macro_rules! impl_handler {
             Fut: Future<Output = rpc::Result<M::Response>> + Send,
             $( $ty: FromRequest<S> + Send, )*
         {
-            type Future = util::BoxFuture<'static, rpc::Result<M::Response>>;
+            type Future = BoxFuture<'static, rpc::Result<M::Response>>;
 
             fn call(self, ctx: RequestContext<S>) -> Self::Future {
                 Box::pin(async move {

@@ -1,6 +1,5 @@
 mod context;
 pub mod extract;
-mod util;
 
 use std::sync::Arc;
 use std::task::{Context, Poll};
@@ -11,6 +10,7 @@ pub use context::{Handler, RequestContext, TypedHandler};
 pub use extract::FromRequest;
 
 use crate::rpc::{self, Flags, MessageId, Status};
+use crate::util::BoxFuture;
 
 type Routes<S> = rustc_hash::FxHashMap<MessageId, Arc<dyn ErasedHandler<S>>>;
 
@@ -42,16 +42,16 @@ impl<S: Send + Sync + 'static> Router<S> {
 }
 
 // TODO: use alternative of `axum::FromRef` to avoid explicit `Clone`
-impl<S: Clone + Send + Sync + 'static> tower::Service<rpc::Frame> for Router<S> {
+impl<S: Clone + Send + Sync + 'static> tower::Service<(crate::Peer, rpc::Frame)> for Router<S> {
     type Response = rpc::Frame;
     type Error = rpc::Error;
-    type Future = util::BoxFuture<'static, rpc::Result<rpc::Frame>>;
+    type Future = BoxFuture<'static, rpc::Result<rpc::Frame>>;
 
     fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
         Poll::Ready(Ok(()))
     }
 
-    fn call(&mut self, req: rpc::Frame) -> Self::Future {
+    fn call(&mut self, (peer, req): (crate::Peer, rpc::Frame)) -> Self::Future {
         let mut frame = rpc::Frame {
             id: req.id.into_response(),
             flags: Flags::EMPTY,
@@ -62,7 +62,7 @@ impl<S: Clone + Send + Sync + 'static> tower::Service<rpc::Frame> for Router<S> 
 
         if let Some(handler) = self.routes.get(&req.id) {
             let handler = Arc::clone(handler);
-            let ctx = RequestContext { frame: req, state: self.state.clone() };
+            let ctx = RequestContext { peer, frame: req, state: self.state.clone() };
 
             Box::pin(async move {
                 match handler.handle(ctx).await {

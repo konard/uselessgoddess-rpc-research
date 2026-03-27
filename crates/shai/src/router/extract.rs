@@ -63,3 +63,11 @@ where
         Ok(Rpc(message))
     }
 }
+
+impl<S: Send + Sync + 'static> FromRequest<S> for crate::Peer {
+    type Reject = Infallible;
+
+    async fn from_request(ctx: &RequestContext<S>) -> Result<Self, Self::Reject> {
+        Ok(ctx.peer.clone())
+    }
+}

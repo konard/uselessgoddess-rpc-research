@@ -4,10 +4,9 @@ use std::time::Instant;
 
 use quinn::VarInt;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
-use shai::Router;
-use shai::extract::{Archive, State};
-use shai::rpc::{self, Message};
-use shai::transport::quic::{Client, Server};
+use shai::extract::Archive;
+use shai::transport::quic::Endpoint;
+use shai::{Peer, Router, rpc};
 
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct SmallReq([f32; 3]);
@@ -59,7 +58,7 @@ fn generate_highload_tls() -> (quinn::ServerConfig, quinn::ClientConfig) {
     let quic_server_crypto =
         quinn::crypto::rustls::QuicServerConfig::try_from(server_crypto).unwrap();
     let mut server_config = quinn::ServerConfig::with_crypto(Arc::new(quic_server_crypto));
-    server_config.transport_config(transport_config.clone()); // Apply transport tuning!
+    server_config.transport_config(transport_config.clone());
 
     let mut root_store = rustls::RootCertStore::empty();
     root_store.add(cert_der).unwrap();
@@ -71,7 +70,7 @@ fn generate_highload_tls() -> (quinn::ServerConfig, quinn::ClientConfig) {
     let quic_client_crypto =
         quinn::crypto::rustls::QuicClientConfig::try_from(client_crypto).unwrap();
     let mut client_config = quinn::ClientConfig::new(Arc::new(quic_client_crypto));
-    client_config.transport_config(transport_config); // Apply transport tuning!
+    client_config.transport_config(transport_config);
 
     (server_config, client_config)
 }
@@ -81,8 +80,8 @@ async fn main() {
     let (server_config, client_config) = generate_highload_tls();
 
     let addr = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0));
-    let server = Server::bind(addr, server_config).unwrap();
-    let bound_addr = server.endpoint().local_addr().unwrap();
+    let server = Endpoint::bind(addr, server_config).unwrap();
+    let bound_addr = server.local_addr().unwrap();
 
     let router =
         Router::new(()).route::<SmallReq, _, _>(handle_small).route::<LargeReq, _, _>(handle_large);
@@ -91,11 +90,12 @@ async fn main() {
         server.serve(router).await;
     });
 
-    let mut client_endpoint =
-        quinn::Endpoint::client(SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0))).unwrap();
-    client_endpoint.set_default_client_config(client_config);
+    let client_endpoint =
+        Endpoint::client(SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0)), client_config)
+            .unwrap();
 
-    let client = Client::connect(&mut client_endpoint, bound_addr, "localhost").await.unwrap();
+    let quic_peer = client_endpoint.connect(bound_addr, "localhost").await.unwrap();
+    let client = Peer::new(quic_peer);
 
     println!("\nStarting SHAI framework stress test...\n");
 
