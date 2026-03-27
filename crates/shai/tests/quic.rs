@@ -4,7 +4,7 @@ use std::sync::Arc;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use shai::Router;
 use shai::extract::{Archive, State};
-use shai::rpc::{self, Message};
+use shai::rpc;
 use shai::transport::quic;
 
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
@@ -64,7 +64,7 @@ fn generate_dummy_tls() -> (quinn::ServerConfig, quinn::ClientConfig) {
 }
 
 #[tokio::test]
-async fn test_quic_e2e_rpc() {
+async fn quic_e2e_rpc() {
     let (server_config, client_config) = generate_dummy_tls();
 
     let addr = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0));

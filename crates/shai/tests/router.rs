@@ -23,7 +23,7 @@ async fn handle_ping(State(counter): State<u64>, req: Archive<Ping>) -> rpc::Res
 }
 
 #[tokio::test]
-async fn test_router_ping_pong() {
+async fn router_ping_pong() {
     let router = Router::new(10u64).route::<Ping, _, _>(handle_ping);
 
     let request_data = Ping(32);
@@ -40,7 +40,7 @@ async fn test_router_ping_pong() {
 }
 
 #[tokio::test]
-async fn test_not_found() {
+async fn not_found() {
     let router = Router::new(Arc::new(()));
 
     let ghost_frame =
