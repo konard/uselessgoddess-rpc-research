@@ -49,6 +49,34 @@ impl<S: Send + Sync + 'static, M: rpc::Message> FromRequest<S> for Archive<M> {
     }
 }
 
+/// Like [`Archive`], but skips rkyv byte-validation (`CheckBytes`) for performance.
+///
+/// # Safety
+/// Only use this extractor when the sender is fully trusted (e.g. an internal
+/// service you control). Receiving malformed bytes from an untrusted source
+/// while using this extractor is undefined behaviour.
+pub struct UncheckedArchive<M> {
+    bytes: Bytes,
+    _marker: PhantomData<M>,
+}
+
+impl<M: rpc::Archive> Deref for UncheckedArchive<M> {
+    type Target = M::Archived;
+
+    #[inline(always)]
+    fn deref(&self) -> &Self::Target {
+        unsafe { M::access_unchecked(&self.bytes) }
+    }
+}
+
+impl<S: Send + Sync + 'static, M: rpc::Message> FromRequest<S> for UncheckedArchive<M> {
+    type Reject = Infallible;
+
+    async fn from_request(ctx: &RequestContext<S>) -> Result<Self, Self::Reject> {
+        Ok(UncheckedArchive { bytes: ctx.frame.payload.clone(), _marker: PhantomData })
+    }
+}
+
 pub struct Rpc<M>(pub M);
 
 impl<S: Send + Sync + 'static, M> FromRequest<S> for Rpc<M>

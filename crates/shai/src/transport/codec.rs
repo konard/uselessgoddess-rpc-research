@@ -13,6 +13,10 @@ impl FrameCodec {
     /// ID (2) + Flags (1) + Status (1) + Length (4) + TraceID (16) = 24.
     pub const HEADER_SIZE: usize = 24;
     pub const DEFAULT_MAX_SIZE: usize = 16 * 1024 * 1024;
+    /// Initial `FramedRead`/`FramedWrite` buffer capacity. Large enough to hold a
+    /// typical application payload in a single allocation, avoiding repeated
+    /// `BytesMut` realloc+copy as 300 KiB–1 MiB frames stream in.
+    pub const DEFAULT_BUFFER_CAPACITY: usize = 256 * 1024;
 
     pub fn new() -> Self {
         Self { max_frame_size: Self::DEFAULT_MAX_SIZE }

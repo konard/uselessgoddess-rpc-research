@@ -46,6 +46,9 @@ fn generate_highload_tls() -> (quinn::ServerConfig, quinn::ClientConfig) {
     transport_config.stream_receive_window(VarInt::from_u32(16 * 1024 * 1024u32));
     transport_config.receive_window(VarInt::from_u32(64 * 1024 * 1024u32));
     transport_config.max_idle_timeout(None);
+    // Raise the local send-window cap so high concurrency does not stall
+    // waiting for the unacked-data limit to clear.
+    transport_config.send_window(256 * 1024 * 1024);
 
     let transport_config = Arc::new(transport_config);
 

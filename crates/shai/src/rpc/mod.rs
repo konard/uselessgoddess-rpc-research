@@ -133,11 +133,10 @@ where
 {
     #[inline]
     fn serialize_to_bytes(&self) -> Result<Bytes, Error> {
-        // TODO: bytes from `AlignedVec` without allocation
-         let aligned_vec =
+        let aligned_vec =
             rkyv::to_bytes::<rkyv::rancor::Error>(self).map_err(|_| Error::Encode)?;
-        // FIXME: avoid double copy 
-        Ok(Bytes::from(aligned_vec.into_vec()))
+        // `from_owner` stores the AlignedVec inline and avoids a Vec allocation.
+        Ok(Bytes::from_owner(aligned_vec))
     }
 }
 

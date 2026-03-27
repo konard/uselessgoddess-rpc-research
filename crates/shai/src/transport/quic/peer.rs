@@ -2,16 +2,38 @@ use std::io;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
-use futures::{SinkExt, StreamExt};
-use tokio_util::codec::{FramedRead, FramedWrite};
+use bytes::Bytes;
+use futures::StreamExt;
+use tokio_util::codec::FramedRead;
 use tower::{Service, ServiceExt};
 
 use super::Error;
 use crate::router::Router;
-use crate::rpc::{self, Frame};
+use crate::rpc::Frame;
 use crate::transport::codec::FrameCodec;
 use crate::util::BoxFuture;
 use crate::{IntoTransport, peer};
+
+/// Write a [`Frame`] to a QUIC send stream without an intermediate encoding buffer.
+///
+/// The 24-byte header is assembled on the stack and wrapped in a tiny `Bytes`
+/// allocation; the payload [`Bytes`] is the original serialised data.  Both
+/// are queued via a single `write_all_chunks` call — one mutex acquisition,
+/// no copy of the payload into an intermediate `BytesMut`.
+async fn write_frame(send: &mut quinn::SendStream, frame: Frame) -> Result<(), Error> {
+    let mut header = [0u8; FrameCodec::HEADER_SIZE];
+    let payload_len = frame.payload.len() as u32;
+    header[0..2].copy_from_slice(&frame.id.as_u16().to_le_bytes());
+    header[2] = frame.flags.as_u8();
+    header[3] = frame.status.as_u8();
+    header[4..8].copy_from_slice(&payload_len.to_le_bytes());
+    header[8..24].copy_from_slice(&frame.trace_id);
+    let header_bytes = Bytes::copy_from_slice(&header);
+    let mut chunks = [header_bytes, frame.payload];
+    send.write_all_chunks(&mut chunks).await?;
+    send.finish()?;
+    Ok(())
+}
 
 pub struct Endpoint {
     inner: quinn::Endpoint,
@@ -68,19 +90,17 @@ impl Peer {
     {
         let peer = crate::Peer::from(self.clone() as Arc<dyn peer::Session>);
 
-        while let Ok((send_stream, recv_stream)) = self.conn.accept_bi().await {
+        while let Ok((mut send_stream, recv_stream)) = self.conn.accept_bi().await {
             let mut router = router.clone();
 
             let peer = peer.clone();
             tokio::spawn(async move {
                 let mut framed_recv = FramedRead::new(recv_stream, FrameCodec::new());
-                let mut framed_send = FramedWrite::new(send_stream, FrameCodec::new());
 
                 if let Some(Ok(frame)) = framed_recv.next().await {
                     match router.ready().await.unwrap().call((peer, frame)).await {
                         Ok(resp_frame) => {
-                            let _ = framed_send.send(resp_frame).await;
-                            let _ = framed_send.into_inner().finish();
+                            let _ = write_frame(&mut send_stream, resp_frame).await;
                         }
                         Err(e) => tracing::error!("Router error: {}", e),
                     }
@@ -102,14 +122,12 @@ impl peer::Session for Peer {
     fn call_frame(&self, frame: Frame) -> BoxFuture<'static, crate::Result<Frame>> {
         let conn = self.conn.clone();
         Box::pin(async move {
-            let (send, recv) = conn.open_bi().await.map_err(Error::Connection).into_transport()?;
+            let (mut send, recv) =
+                conn.open_bi().await.map_err(Error::Connection).into_transport()?;
 
-            let mut framed_send = FramedWrite::new(send, FrameCodec::new());
+            write_frame(&mut send, frame).await.into_transport()?;
+
             let mut framed_recv = FramedRead::new(recv, FrameCodec::new());
-
-            framed_send.send(frame).await.map_err(|_| rpc::Error::Encode)?;
-            framed_send.into_inner().finish().map_err(|_| rpc::Error::Encode)?;
-
             Ok(framed_recv
                 .next()
                 .await
