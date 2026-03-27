@@ -1,6 +1,5 @@
 use std::io;
 use std::net::SocketAddr;
-use std::sync::Arc;
 
 use bytes::Bytes;
 use futures::StreamExt;
@@ -8,11 +7,10 @@ use tokio_util::codec::FramedRead;
 use tower::{Service, ServiceExt};
 
 use super::Error;
+use crate::IntoTransport;
 use crate::router::Router;
 use crate::rpc::Frame;
 use crate::transport::codec::FrameCodec;
-use crate::util::BoxFuture;
-use crate::{IntoTransport, peer};
 
 /// Write a [`Frame`] to a QUIC send stream without an intermediate encoding buffer.
 ///
@@ -28,8 +26,7 @@ async fn write_frame(send: &mut quinn::SendStream, frame: Frame) -> Result<(), E
     header[3] = frame.status.as_u8();
     header[4..8].copy_from_slice(&payload_len.to_le_bytes());
     header[8..24].copy_from_slice(&frame.trace_id);
-    let header_bytes = Bytes::copy_from_slice(&header);
-    let mut chunks = [header_bytes, frame.payload];
+    let mut chunks = [Bytes::copy_from_slice(&header), frame.payload];
     send.write_all_chunks(&mut chunks).await?;
     send.finish()?;
     Ok(())
@@ -69,7 +66,7 @@ impl Endpoint {
             tokio::spawn(async move {
                 match incoming.await {
                     Ok(conn) => {
-                        Arc::new(Peer { conn }).serve_background(router).await;
+                        Peer { conn }.serve_background(router).await;
                     }
                     Err(e) => tracing::error!("Connection failed: {e}"),
                 }
@@ -84,11 +81,23 @@ pub struct Peer {
 }
 
 impl Peer {
-    pub async fn serve_background<S>(self: Arc<Self>, router: Router<S>)
+    pub(crate) async fn exchange_frame(&self, frame: Frame) -> crate::Result<Frame> {
+        let (mut send, recv) =
+            self.conn.open_bi().await.map_err(Error::Connection).into_transport()?;
+        write_frame(&mut send, frame).await.into_transport()?;
+
+        FramedRead::new(recv, FrameCodec::new())
+            .next()
+            .await
+            .unwrap_or_else(|| Err(io::Error::new(io::ErrorKind::UnexpectedEof, "Stream closed")))
+            .into_transport()
+    }
+
+    pub async fn serve_background<S>(self, router: Router<S>)
     where
         S: Clone + Send + Sync + 'static,
     {
-        let peer = crate::Peer::from(self.clone() as Arc<dyn peer::Session>);
+        let peer = crate::Peer::from(self.clone());
 
         while let Ok((mut send_stream, recv_stream)) = self.conn.accept_bi().await {
             let mut router = router.clone();
@@ -107,34 +116,5 @@ impl Peer {
                 }
             });
         }
-    }
-}
-
-impl peer::Session for Peer {
-    fn id(&self) -> u64 {
-        self.conn.stable_id() as u64
-    }
-
-    fn remote_addr(&self) -> SocketAddr {
-        self.conn.remote_address()
-    }
-
-    fn call_frame(&self, frame: Frame) -> BoxFuture<'static, crate::Result<Frame>> {
-        let conn = self.conn.clone();
-        Box::pin(async move {
-            let (mut send, recv) =
-                conn.open_bi().await.map_err(Error::Connection).into_transport()?;
-
-            write_frame(&mut send, frame).await.into_transport()?;
-
-            let mut framed_recv = FramedRead::new(recv, FrameCodec::new());
-            Ok(framed_recv
-                .next()
-                .await
-                .unwrap_or_else(|| {
-                    Err(io::Error::new(io::ErrorKind::UnexpectedEof, "Stream closed"))
-                })
-                .into_transport()?)
-        })
     }
 }

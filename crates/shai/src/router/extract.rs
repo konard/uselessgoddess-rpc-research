@@ -55,25 +55,27 @@ impl<S: Send + Sync + 'static, M: rpc::Message> FromRequest<S> for Archive<M> {
 /// Only use this extractor when the sender is fully trusted (e.g. an internal
 /// service you control). Receiving malformed bytes from an untrusted source
 /// while using this extractor is undefined behaviour.
-pub struct UncheckedArchive<M> {
+pub struct Unchecked<M> {
     bytes: Bytes,
     _marker: PhantomData<M>,
 }
 
-impl<M: rpc::Archive> Deref for UncheckedArchive<M> {
-    type Target = M::Archived;
-
+impl<M: rpc::Archive> Unchecked<M> {
+    /// # Safety
+    /// Only use this method when the sender is fully trusted (e.g. an internal
+    /// service you control). Receiving malformed bytes from an untrusted source
+    /// while using this method is undefined behaviour.
     #[inline(always)]
-    fn deref(&self) -> &Self::Target {
+    pub unsafe fn access(&self) -> &M::Archived {
         unsafe { M::access_unchecked(&self.bytes) }
     }
 }
 
-impl<S: Send + Sync + 'static, M: rpc::Message> FromRequest<S> for UncheckedArchive<M> {
+impl<S: Send + Sync + 'static, M: rpc::Message> FromRequest<S> for Unchecked<M> {
     type Reject = Infallible;
 
     async fn from_request(ctx: &RequestContext<S>) -> Result<Self, Self::Reject> {
-        Ok(UncheckedArchive { bytes: ctx.frame.payload.clone(), _marker: PhantomData })
+        Ok(Unchecked { bytes: ctx.frame.payload.clone(), _marker: PhantomData })
     }
 }
 

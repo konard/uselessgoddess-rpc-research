@@ -84,7 +84,7 @@ async fn quic_e2e_rpc() {
 
     let quic_peer =
         client_endpoint.connect(bound_addr, "localhost").await.expect("Failed to connect");
-    let peer = Peer::new(quic_peer);
+    let peer: Peer = quic_peer.into();
 
     let request = FarmTask { node_id: 1, task_size: 5 };
     let trace_id = [7u8; 16];

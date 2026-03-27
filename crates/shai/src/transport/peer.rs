@@ -1,34 +1,32 @@
 use std::net::SocketAddr;
-use std::sync::Arc;
 
 use crate::rpc::Frame;
-use crate::util::BoxFuture;
-use crate::{Error, rpc};
+use crate::{Error, fake, rpc};
 
-pub trait Session: Send + Sync + 'static {
-    fn id(&self) -> u64;
-
-    fn remote_addr(&self) -> SocketAddr;
-
-    fn call_frame(&self, frame: Frame) -> BoxFuture<'static, Result<Frame, Error>>;
+#[derive(Clone)]
+enum PeerInner {
+    Quic(super::quic::Peer),
+    Fake(fake::Peer),
 }
 
 #[derive(Clone)]
 pub struct Peer {
-    sess: Arc<dyn Session>,
+    inner: PeerInner,
 }
 
 impl Peer {
-    pub fn new<S: Session>(session: S) -> Self {
-        Self { sess: Arc::new(session) }
-    }
-
     pub fn id(&self) -> u64 {
-        self.sess.id()
+        match &self.inner {
+            PeerInner::Quic(p) => p.conn.stable_id() as u64,
+            PeerInner::Fake(p) => p.id,
+        }
     }
 
     pub fn remote_addr(&self) -> SocketAddr {
-        self.sess.remote_addr()
+        match &self.inner {
+            PeerInner::Quic(p) => p.conn.remote_address(),
+            PeerInner::Fake(p) => p.addr,
+        }
     }
 
     pub async fn call<M: rpc::Message>(&self, req: &M) -> crate::Result<M::Response>
@@ -49,12 +47,15 @@ impl Peer {
     {
         let payload = req.serialize_to_bytes().map_err(|_| rpc::Error::Encode)?;
 
-        let frame = self
-            .sess
-            .call_frame(
-                Frame::new(M::ID, rpc::Flags::EMPTY, rpc::Status::Ok, payload).with_trace(trace_id),
-            )
-            .await?;
+        let frame =
+            Frame::new(M::ID, rpc::Flags::EMPTY, rpc::Status::Ok, payload).with_trace(trace_id);
+
+        let frame = match &self.inner {
+            PeerInner::Quic(p) => p.exchange_frame(frame).await?,
+            PeerInner::Fake(_) => {
+                panic!("MockSession::call_frame is not used in router-only tests")
+            }
+        };
 
         if frame.status != rpc::Status::Ok {
             return Err(Error::Status { status: frame.status, payload: frame.payload });
@@ -67,8 +68,14 @@ impl Peer {
     }
 }
 
-impl From<Arc<dyn Session>> for Peer {
-    fn from(sess: Arc<dyn Session>) -> Self {
-        Self { sess }
+impl From<super::quic::Peer> for Peer {
+    fn from(peer: super::quic::Peer) -> Self {
+        Self { inner: PeerInner::Quic(peer) }
+    }
+}
+
+impl From<fake::Peer> for Peer {
+    fn from(sess: fake::Peer) -> Self {
+        Self { inner: PeerInner::Fake(sess) }
     }
 }

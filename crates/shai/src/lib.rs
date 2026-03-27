@@ -2,15 +2,14 @@
 
 #[allow(unused)]
 pub mod fake;
-pub mod peer;
 mod router;
 pub mod rpc;
 pub mod transport;
 pub mod util;
 
-pub use peer::Peer;
 pub use router::{Handler, Router, extract};
 pub use rpc::Message;
+pub use transport::Peer;
 
 #[macro_export]
 macro_rules! rpc {

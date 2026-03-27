@@ -97,8 +97,7 @@ async fn main() {
         Endpoint::client(SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0)), client_config)
             .unwrap();
 
-    let quic_peer = client_endpoint.connect(bound_addr, "localhost").await.unwrap();
-    let client = Peer::new(quic_peer);
+    let peer = Peer::from(client_endpoint.connect(bound_addr, "localhost").await.unwrap());
 
     println!("\nStarting SHAI framework stress test...\n");
 
@@ -110,11 +109,11 @@ async fn main() {
     let mut tasks = Vec::with_capacity(concurrent_workers);
 
     for _ in 0..concurrent_workers {
-        let client_clone = client.clone();
+        let peer = peer.clone();
         tasks.push(tokio::spawn(async move {
             for _ in 0..requests_per_worker {
                 let req = SmallReq([1.0, 2.0, 3.0]);
-                let _res = client_clone.call(&req).await.expect("Small call failed");
+                let _res = peer.call(&req).await.expect("Small call failed");
             }
         }));
     }
@@ -139,11 +138,11 @@ async fn main() {
     let mut tasks = Vec::with_capacity(total_large_requests);
 
     for _ in 0..total_large_requests {
-        let client_clone = client.clone();
+        let peer = peer.clone();
         let data = large_data.clone();
         tasks.push(tokio::spawn(async move {
             let req = LargeReq(data);
-            let _ = client_clone.call(&req).await.expect("Large call failed");
+            let _ = peer.call(&req).await.expect("Large call failed");
         }));
     }
 
