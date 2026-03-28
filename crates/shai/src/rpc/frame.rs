@@ -70,6 +70,7 @@ impl Status {
             2 => Self::DecodeError,
             3 => Self::EncodeError,
             4 => Self::InternalError,
+            5 => Self::Unauthorized,
             _ => Self::Unknown,
         }
     }
