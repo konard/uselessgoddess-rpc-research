@@ -1165,6 +1165,7 @@ dependencies = [
  "bytes",
  "criterion",
  "futures",
+ "parking_lot",
  "quinn",
  "rcgen",
  "rkyv",

@@ -1,7 +1,6 @@
 #![feature(never_type)]
 
-#[allow(unused)]
-pub mod fake;
+pub mod local;
 mod router;
 pub mod rpc;
 pub mod transport;
@@ -9,7 +8,7 @@ pub mod util;
 
 pub use router::{Handler, Router, extract};
 pub use rpc::Message;
-pub use transport::Peer;
+pub use transport::{Extensions, Peer};
 
 #[macro_export]
 macro_rules! rpc {

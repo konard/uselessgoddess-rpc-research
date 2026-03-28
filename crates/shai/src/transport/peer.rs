@@ -1,12 +1,12 @@
 use std::net::SocketAddr;
 
 use crate::rpc::Frame;
-use crate::{Error, fake, rpc};
+use crate::{Error, Extensions, local, rpc};
 
 #[derive(Clone)]
 enum PeerInner {
     Quic(super::quic::Peer),
-    Fake(fake::Peer),
+    Fake(local::Peer),
 }
 
 #[derive(Clone)]
@@ -52,9 +52,7 @@ impl Peer {
 
         let frame = match &self.inner {
             PeerInner::Quic(p) => p.exchange_frame(frame).await?,
-            PeerInner::Fake(_) => {
-                panic!("MockSession::call_frame is not used in router-only tests")
-            }
+            PeerInner::Fake(p) => p.exchange_frame(frame).await?,
         };
 
         if frame.status != rpc::Status::Ok {
@@ -66,6 +64,21 @@ impl Peer {
         let archived = M::Response::access_bytes(&frame.payload).map_err(|_| rpc::Error::Decode)?;
         Ok(M::Response::deserialize(archived).map_err(|_| rpc::Error::Decode)?)
     }
+
+    fn ext(&self) -> &Extensions {
+        match &self.inner {
+            PeerInner::Quic(p) => &p.ext,
+            PeerInner::Fake(p) => &p.ext,
+        }
+    }
+
+    pub fn get_extension<T: Clone + Sync + Send + 'static>(&self) -> Option<T> {
+        self.ext().read().get::<T>().cloned()
+    }
+
+    pub fn insert_extension<T: Clone + Send + Sync + 'static>(&self, val: T) {
+        let _ = self.ext().write().insert(val);
+    }
 }
 
 impl From<super::quic::Peer> for Peer {
@@ -74,8 +87,8 @@ impl From<super::quic::Peer> for Peer {
     }
 }
 
-impl From<fake::Peer> for Peer {
-    fn from(sess: fake::Peer) -> Self {
+impl From<local::Peer> for Peer {
+    fn from(sess: local::Peer) -> Self {
         Self { inner: PeerInner::Fake(sess) }
     }
 }

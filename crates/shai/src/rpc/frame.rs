@@ -54,6 +54,7 @@ pub enum Status {
     DecodeError = 2,
     EncodeError = 3,
     InternalError = 4,
+    Unauthorized = 5,
     Unknown = 255,
 }
 

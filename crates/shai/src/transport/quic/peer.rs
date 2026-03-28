@@ -10,6 +10,7 @@ use super::Error;
 use crate::IntoTransport;
 use crate::router::Router;
 use crate::rpc::Frame;
+use crate::transport::Extensions;
 use crate::transport::codec::{self, FrameCodec};
 
 /// Write a [`Frame`] to a QUIC send stream without an intermediate encoding buffer.
@@ -54,7 +55,7 @@ impl Endpoint {
 
     pub async fn connect(&self, addr: SocketAddr, name: &str) -> Result<Peer, super::Error> {
         let conn = self.inner.connect(addr, name)?.await?;
-        Ok(Peer { conn })
+        Ok(Peer { conn, ext: Extensions::new() })
     }
 
     pub async fn serve<S>(self, router: Router<S>)
@@ -66,7 +67,7 @@ impl Endpoint {
             tokio::spawn(async move {
                 match incoming.await {
                     Ok(conn) => {
-                        Peer { conn }.serve_background(router).await;
+                        Peer { conn, ext: Extensions::new() }.serve_background(router).await;
                     }
                     Err(e) => tracing::error!("Connection failed: {e}"),
                 }
@@ -78,6 +79,7 @@ impl Endpoint {
 #[derive(Clone)]
 pub struct Peer {
     pub conn: quinn::Connection,
+    pub ext: Extensions,
 }
 
 impl Peer {

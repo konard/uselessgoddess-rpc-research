@@ -42,6 +42,12 @@ impl Frame {
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
 #[derive(Debug, thiserror::Error)]
+pub enum Rejection {
+    #[error("Missing extension: {0}")]
+    MissingExtension(&'static str),
+}
+
+#[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("Message ID {0} not found")]
     NotFound(u16),
@@ -49,6 +55,8 @@ pub enum Error {
     Decode,
     #[error("Encode error")]
     Encode,
+    #[error("Extractor rejection: {0}")]
+    Reject(#[from] Rejection),
     #[error("Internal server error: {0}")]
     Internal(String),
 }
@@ -66,6 +74,9 @@ impl From<&Error> for Status {
             Error::Decode => Status::DecodeError,
             Error::Encode => Status::EncodeError,
             Error::Internal(_) => Status::InternalError,
+            Error::Reject(reject) => match reject {
+                Rejection::MissingExtension(_) => Status::Unauthorized,
+            },
         }
     }
 }

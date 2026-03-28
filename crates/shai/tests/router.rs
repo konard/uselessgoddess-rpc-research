@@ -3,7 +3,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use shai::extract::{Archive, State};
 use shai::rpc::{Flags, Message, MessageId, Status};
-use shai::{Peer, Router, fake, rpc};
+use shai::{Peer, Router, local, rpc};
 use tower::ServiceExt;
 
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
@@ -25,7 +25,7 @@ async fn handle_ping(State(counter): State<u64>, req: Archive<Ping>) -> rpc::Res
 #[tokio::test]
 async fn router_ping_pong() {
     let router = Router::new(10u64).route::<Ping, _, _>(handle_ping);
-    let peer: Peer = fake::Peer::new().into();
+    let peer: Peer = local::Peer::new().into();
 
     let request_data = Ping(32);
     let payload = rpc::Serialize::serialize_to_bytes(&request_data).unwrap();
@@ -43,7 +43,7 @@ async fn router_ping_pong() {
 #[tokio::test]
 async fn not_found() {
     let router = Router::new(Arc::new(()));
-    let peer: Peer = fake::Peer::new().into();
+    let peer: Peer = local::Peer::new().into();
 
     let ghost_frame =
         rpc::Frame::new(MessageId::request(999), Flags::EMPTY, Status::Ok, Bytes::new())
