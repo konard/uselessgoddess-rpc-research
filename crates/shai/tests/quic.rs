@@ -1,10 +1,12 @@
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::sync::Arc;
+use std::time::Duration;
 
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use shai::extract::{Archive, State};
 use shai::transport::quic;
 use shai::{Error, Peer, Router, rpc};
+use tokio::sync::oneshot;
 
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
 #[derive(Debug, PartialEq)]
@@ -62,13 +64,24 @@ fn generate_dummy_tls() -> (quinn::ServerConfig, quinn::ClientConfig) {
     (server_config, client_config)
 }
 
+fn server(config: quinn::ServerConfig) -> quic::Endpoint {
+    quic::Endpoint::server(SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0)), config)
+        .expect("bind server")
+}
+
+fn client(config: quinn::ClientConfig) -> quic::Endpoint {
+    quic::Endpoint::client(SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0)), config)
+        .expect("bind client")
+}
+
+fn bind_dummy() -> (quic::Endpoint, quic::Endpoint) {
+    let (server_config, client_config) = generate_dummy_tls();
+    (server(server_config), client(client_config))
+}
+
 #[tokio::test]
 async fn quic_e2e_rpc() {
-    let (server_config, client_config) = generate_dummy_tls();
-
-    let addr = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0));
-    let server = quic::Endpoint::bind(addr, server_config).expect("Failed to bind server");
-
+    let (server, client) = bind_dummy();
     let bound_addr = server.local_addr().unwrap();
 
     let router = Router::new(10u64).route::<FarmTask, _, _>(handle);
@@ -76,15 +89,8 @@ async fn quic_e2e_rpc() {
         server.serve(router).await;
     });
 
-    let client_endpoint = quic::Endpoint::client(
-        SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0)),
-        client_config,
-    )
-    .unwrap();
-
-    let quic_peer =
-        client_endpoint.connect(bound_addr, "localhost").await.expect("Failed to connect");
-    let peer: Peer = quic_peer.into();
+    let peer =
+        client.connect(bound_addr, "localhost").await.map(Peer::from).expect("Failed to connect");
 
     let request = FarmTask { node_id: 1, task_size: 5 };
     let trace_id = [7u8; 16];
@@ -102,4 +108,67 @@ async fn quic_e2e_rpc() {
         }
         _ => panic!("Expected RPC Internal Error"),
     }
+}
+
+#[tokio::test]
+async fn endpoint_accept_incoming() {
+    let (server, client) = bind_dummy();
+    let bound_addr = server.local_addr().unwrap();
+
+    let router = Router::new(10u64).route::<FarmTask, _, _>(handle);
+    let (ready_tx, ready_rx) = oneshot::channel();
+
+    let server_task = tokio::spawn(async move {
+        let peer = match server.accept().await {
+            Some(Ok(p)) => Peer::from(p),
+            Some(Err(e)) => panic!("handshake: {e}"),
+            None => panic!("endpoint closed before accept"),
+        };
+        ready_tx.send(()).ok();
+        peer.serve(router).await;
+    });
+
+    let peer =
+        client.connect(bound_addr, "localhost").await.map(Peer::from).expect("Failed to connect");
+    ready_rx.await.expect("server accepted");
+
+    let response = peer.call(&FarmTask { node_id: 2, task_size: 3 }).await.unwrap();
+    assert_eq!(response.processed, 30);
+
+    drop(peer);
+    drop(client);
+
+    tokio::time::timeout(Duration::from_secs(5), server_task)
+        .await
+        .expect("server task timed out")
+        .expect("server task panicked");
+}
+
+#[tokio::test]
+async fn peer_ends_when_connection_drops() {
+    let (server, client) = bind_dummy();
+    let bound_addr = server.local_addr().unwrap();
+
+    let router = Router::new(10u64).route::<FarmTask, _, _>(handle);
+
+    let server_task = tokio::spawn(async move {
+        let peer = match server.accept().await {
+            Some(Ok(p)) => Peer::from(p),
+            _other => panic!("unexpected accept"),
+        };
+        peer.serve(router).await;
+    });
+
+    let peer =
+        client.connect(bound_addr, "localhost").await.map(Peer::from).expect("Failed to connect");
+
+    assert_eq!(peer.call(&FarmTask { node_id: 1, task_size: 4 }).await.unwrap().processed, 40);
+
+    drop(peer);
+    drop(client);
+
+    tokio::time::timeout(Duration::from_secs(5), server_task)
+        .await
+        .expect("server task timed out")
+        .expect("server task panicked");
 }

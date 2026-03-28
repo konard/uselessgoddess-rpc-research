@@ -54,10 +54,12 @@ impl Peer {
 
         tokio::spawn(async move {
             while let Some((frame, res_tx)) = rx.recv().await {
-                let (peer, mut svc) = (peer.clone(), router.clone());
-                let _ = svc.ready().await.unwrap();
+                let peer = peer.clone();
+                let mut svc = router.clone();
                 tokio::spawn(async move {
-                    if let Ok(frame) = svc.call((peer, frame)).await {
+                    if let Ok(svc) = svc.ready().await
+                        && let Ok(frame) = svc.call((peer, frame)).await
+                    {
                         let _ = res_tx.send(frame);
                     }
                 });

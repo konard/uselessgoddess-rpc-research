@@ -11,7 +11,7 @@ pub use peer::Peer;
 use crate::util;
 
 // TODO: put mutex into `uitl::Extensions` to avoid 24 byte size
-#[derive(Debug, Clone)]
+#[derive(Debug, Default, Clone)]
 pub struct Extensions(Arc<RwLock<util::Extensions>>);
 
 impl Extensions {
@@ -24,7 +24,7 @@ impl Deref for Extensions {
     type Target = RwLock<util::Extensions>;
 
     fn deref(&self) -> &Self::Target {
-        &*self.0
+        &self.0
     }
 }
 

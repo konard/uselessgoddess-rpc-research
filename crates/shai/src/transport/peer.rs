@@ -1,12 +1,13 @@
 use std::net::SocketAddr;
 
 use crate::rpc::Frame;
+use crate::router::Router;
 use crate::{Error, Extensions, local, rpc};
 
 #[derive(Clone)]
 enum PeerInner {
     Quic(super::quic::Peer),
-    Fake(local::Peer),
+    Local(local::Peer),
 }
 
 #[derive(Clone)]
@@ -18,14 +19,14 @@ impl Peer {
     pub fn id(&self) -> u64 {
         match &self.inner {
             PeerInner::Quic(p) => p.conn.stable_id() as u64,
-            PeerInner::Fake(p) => p.id,
+            PeerInner::Local(p) => p.id,
         }
     }
 
     pub fn remote_addr(&self) -> SocketAddr {
         match &self.inner {
             PeerInner::Quic(p) => p.conn.remote_address(),
-            PeerInner::Fake(p) => p.addr,
+            PeerInner::Local(p) => p.addr,
         }
     }
 
@@ -52,7 +53,7 @@ impl Peer {
 
         let frame = match &self.inner {
             PeerInner::Quic(p) => p.exchange_frame(frame).await?,
-            PeerInner::Fake(p) => p.exchange_frame(frame).await?,
+            PeerInner::Local(p) => p.exchange_frame(frame).await?,
         };
 
         if frame.status != rpc::Status::Ok {
@@ -68,7 +69,7 @@ impl Peer {
     fn ext(&self) -> &Extensions {
         match &self.inner {
             PeerInner::Quic(p) => &p.ext,
-            PeerInner::Fake(p) => &p.ext,
+            PeerInner::Local(p) => &p.ext,
         }
     }
 
@@ -78,6 +79,20 @@ impl Peer {
 
     pub fn insert_extension<T: Clone + Send + Sync + 'static>(&self, val: T) {
         let _ = self.ext().write().insert(val);
+    }
+
+    /// Accepts incoming RPC streams until the connection ends. Does not `tokio::spawn` internally.
+    ///
+    /// For [`local::Peer`](crate::local::Peer), RPC is handled by the task from [`local::Peer::connect`];
+    /// this method returns immediately.
+    pub async fn serve<S>(&self, router: Router<S>)
+    where
+        S: Clone + Send + Sync + 'static,
+    {
+        match &self.inner {
+            PeerInner::Quic(p) => p.clone().serve_incoming(router).await,
+            PeerInner::Local(_) => {}
+        }
     }
 }
 
@@ -89,6 +104,6 @@ impl From<super::quic::Peer> for Peer {
 
 impl From<local::Peer> for Peer {
     fn from(sess: local::Peer) -> Self {
-        Self { inner: PeerInner::Fake(sess) }
+        Self { inner: PeerInner::Local(sess) }
     }
 }

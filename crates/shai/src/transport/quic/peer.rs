@@ -14,11 +14,6 @@ use crate::transport::Extensions;
 use crate::transport::codec::{self, FrameCodec};
 
 /// Write a [`Frame`] to a QUIC send stream without an intermediate encoding buffer.
-///
-/// The 24-byte header is assembled on the stack and wrapped in a tiny `Bytes`
-/// allocation; the payload [`Bytes`] is the original serialised data.  Both
-/// are queued via a single `write_all_chunks` call — one mutex acquisition,
-/// no copy of the payload into an intermediate `BytesMut`.
 async fn write_frame(send: &mut quinn::SendStream, frame: Frame) -> Result<(), Error> {
     let payload_len = frame.payload.len();
     if payload_len > FrameCodec::DEFAULT_MAX_SIZE {
@@ -38,7 +33,7 @@ pub struct Endpoint {
 }
 
 impl Endpoint {
-    pub fn bind(addr: SocketAddr, config: quinn::ServerConfig) -> io::Result<Self> {
+    pub fn server(addr: SocketAddr, config: quinn::ServerConfig) -> io::Result<Self> {
         let inner = quinn::Endpoint::server(config, addr)?;
         Ok(Self { inner })
     }
@@ -58,7 +53,15 @@ impl Endpoint {
         Ok(Peer { conn, ext: Extensions::new() })
     }
 
-    pub async fn serve<S>(self, router: Router<S>)
+    /// Accept the next incoming connection. `None` if the endpoint is closed.
+    pub async fn accept(&self) -> Option<Result<Peer, super::Error>> {
+        let incoming = self.inner.accept().await?;
+        Some(incoming.await.map(|conn| Peer { conn, ext: Extensions::new() }).map_err(Into::into))
+    }
+
+    /// Accept loop with a per-connection [`Peer::serve_incoming`] task. For lifecycle hooks,
+    /// prefer [`Self::accept`] and spawning yourself.
+    pub async fn serve<S>(&self, router: Router<S>)
     where
         S: Clone + Send + Sync + 'static,
     {
@@ -67,7 +70,7 @@ impl Endpoint {
             tokio::spawn(async move {
                 match incoming.await {
                     Ok(conn) => {
-                        Peer { conn, ext: Extensions::new() }.serve_background(router).await;
+                        Peer { conn, ext: Extensions::new() }.serve_incoming(router).await;
                     }
                     Err(e) => tracing::error!("Connection failed: {e}"),
                 }
@@ -95,7 +98,8 @@ impl Peer {
             .into_transport()
     }
 
-    pub async fn serve_background<S>(self, router: Router<S>)
+    /// Runs until the QUIC connection is closed. Does not spawn; use `tokio::spawn` if needed.
+    pub async fn serve_incoming<S>(self, router: Router<S>)
     where
         S: Clone + Send + Sync + 'static,
     {

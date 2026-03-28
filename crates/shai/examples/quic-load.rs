@@ -83,7 +83,7 @@ async fn main() {
     let (server_config, client_config) = generate_highload_tls();
 
     let addr = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0));
-    let server = Endpoint::bind(addr, server_config).unwrap();
+    let server = Endpoint::server(addr, server_config).unwrap();
     let bound_addr = server.local_addr().unwrap();
 
     let router =

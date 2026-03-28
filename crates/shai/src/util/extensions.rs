@@ -1,6 +1,6 @@
 //! inspired by [`http::Extensions`](https://docs.rs/http/latest/http/struct.Extensions.html)
 
-use std::any::{type_name, Any, TypeId};
+use std::any::{Any, TypeId, type_name};
 use std::collections::HashMap;
 use std::fmt;
 use std::hash::{BuildHasherDefault, Hasher};
@@ -214,7 +214,7 @@ impl Extensions {
     /// ```
     #[inline]
     pub fn is_empty(&self) -> bool {
-        self.map.as_ref().map_or(true, |map| map.is_empty())
+        self.map.as_ref().is_none_or(|map| map.is_empty())
     }
 
     /// Get the number of extensions available.
@@ -278,10 +278,7 @@ impl fmt::Debug for Extensions {
 
         let mut set = f.debug_set();
         if let Some(map) = &self.map {
-            set.entries(
-                map.values()
-                    .map(|any_clone| TypeName(any_clone.as_ref().type_name())),
-            );
+            set.entries(map.values().map(|any_clone| TypeName(any_clone.as_ref().type_name())));
         }
         set.finish()
     }
