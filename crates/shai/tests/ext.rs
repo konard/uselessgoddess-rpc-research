@@ -1,6 +1,6 @@
-use shai::extract::{Archive, Extension};
+use shai::extract::Extension;
 use shai::rpc::{self, Status};
-use shai::{Router, local};
+use shai::{Archive, Router, local};
 
 #[derive(Debug, PartialEq, Clone, Copy)]
 pub struct WorkerId(pub [u8; 16]);
@@ -18,6 +18,7 @@ pub struct MarketReq {
 
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
 #[derive(Debug)]
+#[rkyv(derive(Debug))]
 pub struct MarketRes {
     pub worker: [u8; 16],
     pub item_id: u32,

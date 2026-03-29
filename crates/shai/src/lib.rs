@@ -1,12 +1,14 @@
 #![feature(never_type)]
 
+mod archive;
 pub mod local;
 mod router;
 pub mod rpc;
 pub mod transport;
 pub mod util;
 
-pub use router::{Handler, Router, extract};
+pub use archive::Archive;
+pub use router::{FromRequest, Handler, RequestContext, Router, extract};
 pub use rpc::Message;
 pub use transport::{Extensions, Peer};
 

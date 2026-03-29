@@ -1,6 +1,5 @@
 use std::convert::Infallible;
 use std::marker::PhantomData;
-use std::ops::Deref;
 
 use bytes::Bytes;
 
@@ -22,30 +21,6 @@ impl<S: Clone + Send + Sync + 'static> FromRequest<S> for State<S> {
 
     async fn from_request(ctx: &RequestContext<S>) -> Result<Self, Self::Reject> {
         Ok(State(ctx.state.clone()))
-    }
-}
-
-pub struct Archive<M> {
-    bytes: Bytes,
-    _marker: PhantomData<M>,
-}
-
-impl<M: rpc::Archive> Deref for Archive<M> {
-    type Target = M::Archived;
-
-    #[inline(always)]
-    fn deref(&self) -> &Self::Target {
-        // SAFETY: `Archive` constructed and valited in `from_request`
-        unsafe { M::access_unchecked(&self.bytes) }
-    }
-}
-
-impl<S: Send + Sync + 'static, M: rpc::Message> FromRequest<S> for Archive<M> {
-    type Reject = rpc::Error;
-
-    async fn from_request(ctx: &RequestContext<S>) -> Result<Self, Self::Reject> {
-        let _ = M::access_bytes(&ctx.frame.payload)?; // validate bytes here
-        Ok(Archive { bytes: ctx.frame.payload.clone(), _marker: PhantomData })
     }
 }
 
@@ -91,14 +66,6 @@ where
         let archived = M::access_bytes(&ctx.frame.payload)?;
         let message = M::deserialize(archived).map_err(|_| rpc::Error::Decode)?;
         Ok(Rpc(message))
-    }
-}
-
-impl<S: Send + Sync + 'static> FromRequest<S> for crate::Peer {
-    type Reject = Infallible;
-
-    async fn from_request(ctx: &RequestContext<S>) -> Result<Self, Self::Reject> {
-        Ok(ctx.peer.clone())
     }
 }
 

@@ -1,8 +1,9 @@
+use std::convert::Infallible;
 use std::net::SocketAddr;
 
-use crate::rpc::Frame;
 use crate::router::Router;
-use crate::{Error, Extensions, local, rpc};
+use crate::rpc::Frame;
+use crate::{Archive, Error, Extensions, FromRequest, RequestContext, local, rpc};
 
 #[derive(Clone)]
 enum PeerInner {
@@ -30,22 +31,16 @@ impl Peer {
         }
     }
 
-    pub async fn call<M: rpc::Message>(&self, req: &M) -> crate::Result<M::Response>
-    where
-        M::Response: rpc::Deserialize<rpc::Error>,
-    {
-        self.call_with_trace(req, [0; 16]).await
+    pub async fn call<M: rpc::Message>(&self, req: &M) -> crate::Result<Archive<M::Response>> {
+        self.request_raw(req, [0; 16]).await
     }
 
     // TODO: make request builder to avooid this explicit trace id
-    pub async fn call_with_trace<M: rpc::Message>(
+    pub async fn request_raw<M: rpc::Message>(
         &self,
         req: &M,
         trace_id: [u8; 16],
-    ) -> crate::Result<M::Response>
-    where
-        M::Response: rpc::Deserialize<rpc::Error>,
-    {
+    ) -> crate::Result<Archive<M::Response>> {
         let payload = req.serialize_to_bytes().map_err(|_| rpc::Error::Encode)?;
 
         let frame =
@@ -60,10 +55,7 @@ impl Peer {
             return Err(Error::Status { status: frame.status, payload: frame.payload });
         }
 
-        use crate::rpc::{Archive, Deserialize};
-
-        let archived = M::Response::access_bytes(&frame.payload).map_err(|_| rpc::Error::Decode)?;
-        Ok(M::Response::deserialize(archived).map_err(|_| rpc::Error::Decode)?)
+        Archive::new(frame.payload).map_err(Into::into)
     }
 
     fn ext(&self) -> &Extensions {
@@ -105,5 +97,13 @@ impl From<super::quic::Peer> for Peer {
 impl From<local::Peer> for Peer {
     fn from(sess: local::Peer) -> Self {
         Self { inner: PeerInner::Local(sess) }
+    }
+}
+
+impl<S: Send + Sync + 'static> FromRequest<S> for Peer {
+    type Reject = Infallible;
+
+    async fn from_request(ctx: &RequestContext<S>) -> Result<Self, Self::Reject> {
+        Ok(ctx.peer.clone())
     }
 }

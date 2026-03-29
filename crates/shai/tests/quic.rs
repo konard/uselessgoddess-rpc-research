@@ -3,9 +3,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
-use shai::extract::{Archive, State};
+use shai::extract::State;
 use shai::transport::quic;
-use shai::{Error, Peer, Router, rpc};
+use shai::{Archive, Error, Peer, Router, rpc};
 use tokio::sync::oneshot;
 
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
@@ -95,7 +95,7 @@ async fn quic_e2e_rpc() {
     let request = FarmTask { node_id: 1, task_size: 5 };
     let trace_id = [7u8; 16];
 
-    let response = peer.call_with_trace(&request, trace_id).await.unwrap();
+    let response = peer.request_raw(&request, trace_id).await.unwrap();
     assert_eq!(response.processed, 50);
 
     let bad_request = FarmTask { node_id: 999, task_size: 5 };

@@ -1,7 +1,6 @@
 use std::io;
 use std::net::SocketAddr;
 
-use bytes::Bytes;
 use futures::StreamExt;
 use tokio_util::codec::FramedRead;
 use tower::{Service, ServiceExt};
@@ -22,8 +21,8 @@ async fn write_frame(send: &mut quinn::SendStream, frame: Frame) -> Result<(), E
 
     let mut header = [0u8; FrameCodec::HEADER_SIZE];
     codec::encode_header(&frame, payload_len, &mut header);
-    let mut chunks = [Bytes::copy_from_slice(&header), frame.payload];
-    send.write_all_chunks(&mut chunks).await?;
+    send.write_all(&header).await?;
+    send.write_chunk(frame.payload).await?;
     send.finish()?;
     Ok(())
 }

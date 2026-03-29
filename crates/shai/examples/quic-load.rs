@@ -4,9 +4,8 @@ use std::time::Instant;
 
 use quinn::VarInt;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
-use shai::extract::Archive;
 use shai::transport::quic::Endpoint;
-use shai::{Peer, Router, rpc};
+use shai::{Archive, Peer, Router, rpc};
 
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct SmallReq([f32; 3]);
