@@ -14,6 +14,8 @@ pub use transport::{Extensions, Peer};
 
 /// Marks RPC payload types for `rkyv` wire format: adds
 /// `Archive`, `Serialize`, and `Deserialize` derives (merged with any existing `#[derive]`).
+/// If any `#[derive]` lists `Debug`, also adds `#[rkyv(derive(Debug))]` after the rkyv derives so
+/// archived types are `Debug` in logs/traces (skipped when `#[rkyv(...)]` already names `derive` and `Debug`).
 ///
 /// Use on a single `struct` / `enum`, or on a `mod` to apply to every struct and enum inside
 /// (including nested modules). Register message IDs separately with [`rpc!`].
