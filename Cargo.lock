@@ -1171,11 +1171,21 @@ dependencies = [
  "rkyv",
  "rustc-hash",
  "rustls",
+ "shai-macros",
  "thiserror 2.0.18",
  "tokio",
  "tokio-util",
  "tower",
  "tracing",
+]
+
+[[package]]
+name = "shai-macros"
+version = "0.0.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn",
 ]
 
 [[package]]

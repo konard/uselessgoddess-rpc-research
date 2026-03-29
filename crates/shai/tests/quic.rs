@@ -8,14 +8,14 @@ use shai::transport::quic;
 use shai::{Archive, Error, Peer, Router, rpc};
 use tokio::sync::oneshot;
 
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
+#[shai::message]
 #[derive(Debug, PartialEq)]
 pub struct FarmTask {
     node_id: u32,
     task_size: u64,
 }
 
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
+#[shai::message]
 #[derive(Debug, PartialEq)]
 pub struct FarmResult {
     processed: u64,

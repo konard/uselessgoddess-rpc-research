@@ -7,16 +7,16 @@ use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use shai::transport::quic::Endpoint;
 use shai::{Archive, Peer, Router, rpc};
 
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
+#[shai::message]
 pub struct SmallReq([f32; 3]);
 
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
+#[shai::message]
 pub struct SmallRes(bool);
 
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
+#[shai::message]
 pub struct LargeReq(Vec<u8>);
 
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
+#[shai::message]
 pub struct LargeRes(u32);
 
 shai::rpc! {

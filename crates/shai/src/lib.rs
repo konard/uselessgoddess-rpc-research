@@ -12,6 +12,32 @@ pub use router::{FromRequest, Handler, RequestContext, Router, extract};
 pub use rpc::Message;
 pub use transport::{Extensions, Peer};
 
+/// Marks RPC payload types for `rkyv` wire format: adds
+/// `Archive`, `Serialize`, and `Deserialize` derives (merged with any existing `#[derive]`).
+///
+/// Use on a single `struct` / `enum`, or on a `mod` to apply to every struct and enum inside
+/// (including nested modules). Register message IDs separately with [`rpc!`].
+///
+/// # Example
+///
+/// ```ignore
+/// #[shai::message]
+/// pub struct Ping;
+///
+/// #[shai::message]
+/// pub mod farm {
+///     pub struct Task { pub n: u32 }
+///     pub struct Result { pub ok: bool }
+/// }
+///
+/// shai::rpc! {
+///     1: Ping => (),
+///     2: farm::Task => farm::Result,
+/// }
+/// ```
+#[cfg(feature = "macros")]
+pub use shai_macros::message;
+
 #[macro_export]
 macro_rules! rpc {
     ( $( $id:literal : $req:ty => $res:ty ),* $(,)? ) => {$(
