@@ -2,8 +2,10 @@ use std::io;
 use std::net::SocketAddr;
 
 use futures::StreamExt;
+use quinn::ConnectionError;
 use tokio_util::codec::FramedRead;
 use tower::{Service, ServiceExt};
+use tracing::{Instrument, debug, error, info_span, warn};
 
 use super::Error;
 use crate::IntoTransport;
@@ -25,6 +27,59 @@ async fn write_frame(send: &mut quinn::SendStream, frame: Frame) -> Result<(), E
     send.write_chunk(frame.payload).await?;
     send.finish()?;
     Ok(())
+}
+
+#[tracing::instrument(
+    level = "trace",
+    skip(router, peer, send, recv),
+    fields(
+        peer_id = peer.id(),
+        stream_id = ?send.id(),
+    )
+)]
+async fn serve_incoming_stream<S>(
+    mut router: Router<S>,
+    peer: crate::Peer,
+    mut send: quinn::SendStream,
+    recv: quinn::RecvStream,
+) where
+    S: Clone + Send + Sync + 'static,
+{
+    let mut framed_recv = FramedRead::new(recv, FrameCodec::new());
+
+    let frame = match framed_recv.next().await {
+        Some(Ok(f)) => f,
+        Some(Err(e)) => {
+            warn!(error = %e, "failed to decode incoming frame");
+            return;
+        }
+        None => return,
+    };
+
+    if let Err(e) = router.ready().await {
+        error!(error = %e, "router not ready");
+        return;
+    }
+
+    tokio::select! {
+        biased;
+        result = router.call((peer, frame)) => {
+            match result {
+                Ok(resp_frame) => {
+                    if let Err(e) = write_frame(&mut send, resp_frame).await {
+                        warn!(error = %e, "failed to write RPC response");
+                    }
+                }
+                Err(e) => error!(error = %e, "router error"),
+            }
+        }
+        stopped = send.stopped() => {
+            if let Err(e) = stopped {
+                debug!(error = %e, "send stream stopped() finished with error");
+            }
+            debug!("client stopped receive side; in-flight handler dropped if still running");
+        }
+    }
 }
 
 pub struct Endpoint {
@@ -69,7 +124,8 @@ impl Endpoint {
             tokio::spawn(async move {
                 match incoming.await {
                     Ok(conn) => {
-                        Peer { conn, ext: Extensions::new() }.serve_incoming(router).await;
+                        // Errors are logged inside `serve_incoming`; nothing to do here but finish the task.
+                        let _ = Peer { conn, ext: Extensions::new() }.serve_incoming(router).await;
                     }
                     Err(e) => tracing::error!("Connection failed: {e}"),
                 }
@@ -98,28 +154,35 @@ impl Peer {
     }
 
     /// Runs until the QUIC connection is closed. Does not spawn; use `tokio::spawn` if needed.
-    pub async fn serve_incoming<S>(self, router: Router<S>)
+    pub async fn serve_incoming<S>(self, router: Router<S>) -> Result<(), Error>
     where
         S: Clone + Send + Sync + 'static,
     {
         let peer = crate::Peer::from(self.clone());
+        let span = info_span!("quic_peer", peer_id = self.conn.stable_id() as u64);
 
-        while let Ok((mut send_stream, recv_stream)) = self.conn.accept_bi().await {
-            let mut router = router.clone();
-
-            let peer = peer.clone();
-            tokio::spawn(async move {
-                let mut framed_recv = FramedRead::new(recv_stream, FrameCodec::new());
-
-                if let Some(Ok(frame)) = framed_recv.next().await {
-                    match router.ready().await.unwrap().call((peer, frame)).await {
-                        Ok(resp_frame) => {
-                            let _ = write_frame(&mut send_stream, resp_frame).await;
-                        }
-                        Err(e) => tracing::error!("Router error: {}", e),
+        async move {
+            loop {
+                let (send_stream, recv_stream) = match self.conn.accept_bi().await {
+                    Ok(streams) => streams,
+                    Err(ConnectionError::ApplicationClosed(_) | ConnectionError::LocallyClosed) => {
+                        debug!("QUIC connection closed gracefully");
+                        return Ok(());
                     }
-                }
-            });
+                    Err(err) => {
+                        warn!(error = %err, "QUIC accept_bi failed");
+                        return Err(Error::Connection(err));
+                    }
+                };
+
+                let (peer, router) = (peer.clone(), router.clone());
+                tokio::spawn(
+                    serve_incoming_stream(router, peer, send_stream, recv_stream)
+                        .instrument(tracing::Span::current()),
+                );
+            }
         }
+        .instrument(span)
+        .await
     }
 }

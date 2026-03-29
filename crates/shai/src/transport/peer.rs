@@ -72,18 +72,17 @@ impl Peer {
     pub fn insert_extension<T: Clone + Send + Sync + 'static>(&self, val: T) {
         let _ = self.ext().write().insert(val);
     }
-
-    /// Accepts incoming RPC streams until the connection ends. Does not `tokio::spawn` internally.
-    ///
-    /// For [`local::Peer`](crate::local::Peer), RPC is handled by the task from [`local::Peer::connect`];
-    /// this method returns immediately.
-    pub async fn serve<S>(&self, router: Router<S>)
+    pub async fn serve<S>(&self, router: Router<S>) -> crate::Result<()>
     where
         S: Clone + Send + Sync + 'static,
     {
         match &self.inner {
-            PeerInner::Quic(p) => p.clone().serve_incoming(router).await,
-            PeerInner::Local(_) => {}
+            PeerInner::Quic(p) => p
+                .clone()
+                .serve_incoming(router)
+                .await
+                .map_err(crate::Error::transport),
+            PeerInner::Local(_) => Ok(()),
         }
     }
 }

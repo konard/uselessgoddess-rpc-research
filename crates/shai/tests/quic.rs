@@ -125,7 +125,7 @@ async fn endpoint_accept_incoming() {
             None => panic!("endpoint closed before accept"),
         };
         ready_tx.send(()).ok();
-        peer.serve(router).await;
+        let _ = peer.serve(router).await;
     });
 
     let peer =
@@ -156,7 +156,7 @@ async fn peer_ends_when_connection_drops() {
             Some(Ok(p)) => Peer::from(p),
             _other => panic!("unexpected accept"),
         };
-        peer.serve(router).await;
+        let _ = peer.serve(router).await;
     });
 
     let peer =
