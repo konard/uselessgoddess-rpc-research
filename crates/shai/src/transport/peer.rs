@@ -1,5 +1,7 @@
 use std::convert::Infallible;
+use std::io;
 use std::net::SocketAddr;
+use std::time::Duration;
 
 use crate::router::Router;
 use crate::rpc::{Frame, Trace};
@@ -31,8 +33,8 @@ impl Peer {
         }
     }
 
-    pub async fn call<M: rpc::Message>(&self, req: &M) -> crate::Result<Archive<M::Response>> {
-        self.request_raw(req, Trace::none()).await
+    pub fn call<'a, M: rpc::Message>(&'a self, req: &'a M) -> CallBuilder<'a, M> {
+        CallBuilder { peer: self, req, trace: Trace::none(), timeout: None }
     }
 
     // TODO: make request builder to avooid this explicit trace id
@@ -77,11 +79,9 @@ impl Peer {
         S: Clone + Send + Sync + 'static,
     {
         match &self.inner {
-            PeerInner::Quic(p) => p
-                .clone()
-                .serve_incoming(router)
-                .await
-                .map_err(crate::Error::transport),
+            PeerInner::Quic(p) => {
+                p.clone().serve_incoming(router).await.map_err(crate::Error::transport)
+            }
             PeerInner::Local(_) => Ok(()),
         }
     }
@@ -104,5 +104,55 @@ impl<S: Send + Sync + 'static> FromRequest<S> for Peer {
 
     async fn from_request(ctx: &RequestContext<S>) -> Result<Self, Self::Reject> {
         Ok(ctx.peer.clone())
+    }
+}
+
+pub struct CallBuilder<'a, M: rpc::Message> {
+    peer: &'a Peer,
+    req: &'a M,
+    trace: Trace,
+    timeout: Option<Duration>,
+}
+
+impl<'a, M: rpc::Message> CallBuilder<'a, M> {
+    pub fn trace(mut self, trace: Trace) -> Self {
+        self.trace = trace;
+        self
+    }
+
+    pub fn timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = Some(timeout);
+        self
+    }
+
+    #[allow(unexpected_cfgs)]
+    pub fn in_context(mut self) -> Self {
+        #[cfg(any(feature = "tracing", true))] // TODO: make tracing optional in future
+        if let Some(trace) = crate::util::current_trace() {
+            self.trace = trace;
+        }
+        self
+    }
+
+    pub async fn send(self) -> crate::Result<Archive<M::Response>> {
+        let fut = self.peer.request_raw(self.req, self.trace);
+
+        match self.timeout {
+            Some(timeout) => tokio::time::timeout(timeout, fut).await.map_err(|_| {
+                crate::Error::transport(io::Error::new(io::ErrorKind::TimedOut, "RPC timeout"))
+            })?,
+            None => fut.await,
+        }
+    }
+}
+
+impl<'a, M: rpc::Message> IntoFuture for CallBuilder<'a, M> {
+    type Output = crate::Result<Archive<M::Response>>;
+
+    type IntoFuture = impl Future<Output = Self::Output> + Send + 'a;
+
+    #[inline(always)]
+    fn into_future(self) -> Self::IntoFuture {
+        self.send()
     }
 }

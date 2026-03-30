@@ -1,4 +1,4 @@
-#![feature(never_type)]
+#![feature(never_type, impl_trait_in_assoc_type)]
 
 mod archive;
 pub mod local;

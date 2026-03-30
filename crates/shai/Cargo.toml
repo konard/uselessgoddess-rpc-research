@@ -22,7 +22,7 @@ thiserror = { workspace = true }
 rustc-hash = { version = "2.1" }
 parking_lot = { version = "0.12" }
 
-uuid = { version = "1.23", features = ["v4"], optional = true}
+uuid = { version = "1.23", features = ["v4"], optional = true }
 
 [features]
 default = ["macros", "uuid"]
