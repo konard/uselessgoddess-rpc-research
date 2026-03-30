@@ -1,9 +1,11 @@
 mod frame;
+mod trace;
 
 use std::convert::Infallible;
 
 use bytes::Bytes;
 pub use frame::{Flags, MessageId, Status};
+pub use trace::Trace;
 
 /// Message wire format (little-endian):
 /// ```text
@@ -24,17 +26,17 @@ pub struct Frame {
     pub id: MessageId,
     pub flags: Flags,
     pub status: Status,
-    pub trace_id: [u8; 16],
+    pub trace: Trace,
     pub payload: Bytes,
 }
 
 impl Frame {
     pub fn new(id: MessageId, flags: Flags, status: Status, payload: Bytes) -> Self {
-        Self { id, flags, status, trace_id: [0; 16], payload }
+        Self { id, flags, status, trace: Trace::none(), payload }
     }
 
-    pub fn with_trace(mut self, trace_id: [u8; 16]) -> Self {
-        self.trace_id = trace_id;
+    pub fn with_trace(mut self, trace: Trace) -> Self {
+        self.trace = trace;
         self
     }
 }

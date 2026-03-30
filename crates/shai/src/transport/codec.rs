@@ -3,7 +3,7 @@ use std::io;
 use bytes::{Buf, BufMut, BytesMut};
 use tokio_util::codec::{Decoder, Encoder};
 
-use crate::rpc::{Flags, Frame, MessageId, Status};
+use crate::rpc::{Flags, Frame, MessageId, Status, Trace};
 
 /// Both [`FrameCodec::encode`] and the zero-copy QUIC writer use this to
 /// guarantee a single source of truth for field order and endianness.
@@ -12,7 +12,7 @@ pub fn encode_header(frame: &Frame, payload_len: usize, out: &mut [u8; FrameCode
     out[2] = frame.flags.as_u8();
     out[3] = frame.status.as_u8();
     out[4..8].copy_from_slice(&(payload_len as u32).to_le_bytes());
-    out[8..24].copy_from_slice(&frame.trace_id);
+    out[8..24].copy_from_slice(frame.trace.as_bytes());
 }
 
 pub struct FrameCodec {
@@ -107,7 +107,7 @@ impl Decoder for FrameCodec {
             id: MessageId::from_u16(id),
             flags: Flags::from_u8(flags),
             status: Status::from_u8(status),
-            trace_id,
+            trace: Trace(trace_id),
             payload: frame_data.freeze(),
         }))
     }
@@ -128,7 +128,7 @@ mod tests {
             id: MessageId::from_u16(42),
             flags: Flags::from_u8(1),
             status: Status::NotFound,
-            trace_id: [7; 16],
+            trace: Trace([7; 16]),
             payload: Bytes::from_static(b"hello world"),
         };
         codec.encode(original_frame.clone(), &mut buffer).unwrap();
@@ -140,7 +140,7 @@ mod tests {
         assert_eq!(decoded_frame.id.as_u16(), 42);
         assert_eq!(decoded_frame.flags.as_u8(), 1);
         assert_eq!(decoded_frame.status, Status::NotFound);
-        assert_eq!(decoded_frame.trace_id, [7; 16]);
+        assert_eq!(decoded_frame.trace, Trace([7; 16]));
         assert_eq!(decoded_frame.payload.as_ref(), b"hello world");
 
         assert!(buffer.is_empty());
@@ -155,7 +155,7 @@ mod tests {
             id: MessageId::from_u16(100),
             flags: Flags::from_u8(0),
             status: Status::Ok,
-            trace_id: [0; 16],
+            trace: Trace::none(),
             payload: Bytes::from_static(b"chunked payload"),
         };
 

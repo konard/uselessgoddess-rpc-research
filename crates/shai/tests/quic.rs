@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use shai::extract::State;
+use shai::rpc::Trace;
 use shai::transport::quic;
 use shai::{Archive, Error, Peer, Router, rpc};
 use tokio::sync::oneshot;
@@ -93,9 +94,9 @@ async fn quic_e2e_rpc() {
         client.connect(bound_addr, "localhost").await.map(Peer::from).expect("Failed to connect");
 
     let request = FarmTask { node_id: 1, task_size: 5 };
-    let trace_id = [7u8; 16];
+    let trace = Trace([7u8; 16]);
 
-    let response = peer.request_raw(&request, trace_id).await.unwrap();
+    let response = peer.request_raw(&request, trace).await.unwrap();
     assert_eq!(response.processed, 50);
 
     let bad_request = FarmTask { node_id: 999, task_size: 5 };

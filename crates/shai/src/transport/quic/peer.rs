@@ -5,7 +5,7 @@ use futures::StreamExt;
 use quinn::ConnectionError;
 use tokio_util::codec::FramedRead;
 use tower::{Service, ServiceExt};
-use tracing::{Instrument, debug, error, info_span, warn};
+use tracing::{Instrument, debug, trace_span, warn};
 
 use super::Error;
 use crate::IntoTransport;
@@ -29,18 +29,10 @@ async fn write_frame(send: &mut quinn::SendStream, frame: Frame) -> Result<(), E
     Ok(())
 }
 
-#[tracing::instrument(
-    level = "trace",
-    skip(router, peer, send, recv),
-    fields(
-        peer_id = peer.id(),
-        stream_id = ?send.id(),
-    )
-)]
 async fn serve_incoming_stream<S>(
-    mut router: Router<S>,
+    router: Router<S>,
     peer: crate::Peer,
-    mut send: quinn::SendStream,
+    send: quinn::SendStream,
     recv: quinn::RecvStream,
 ) where
     S: Clone + Send + Sync + 'static,
@@ -50,14 +42,34 @@ async fn serve_incoming_stream<S>(
     let frame = match framed_recv.next().await {
         Some(Ok(f)) => f,
         Some(Err(e)) => {
-            warn!(error = %e, "failed to decode incoming frame");
+            tracing::warn!(error = %e, "failed to decode incoming frame");
             return;
         }
         None => return,
     };
 
+    process_rpc_frame(router, peer, send, frame).await;
+}
+
+#[tracing::instrument(
+    level = "trace",
+    name = "rpc_handler",
+    skip(router, peer, send, frame), 
+    fields(
+        msg = frame.id.as_u16(),
+        trace = %frame.trace,
+    )
+)]
+async fn process_rpc_frame<S>(
+    mut router: Router<S>,
+    peer: crate::Peer,
+    mut send: quinn::SendStream,
+    frame: Frame,
+) where
+    S: Clone + Send + Sync + 'static,
+{
     if let Err(e) = router.ready().await {
-        error!(error = %e, "router not ready");
+        tracing::error!(error = %e, "router not ready");
         return;
     }
 
@@ -66,18 +78,18 @@ async fn serve_incoming_stream<S>(
         result = router.call((peer, frame)) => {
             match result {
                 Ok(resp_frame) => {
-                    if let Err(e) = write_frame(&mut send, resp_frame).await {
-                        warn!(error = %e, "failed to write RPC response");
+                    if let Err(e) = super::peer::write_frame(&mut send, resp_frame).await {
+                        tracing::warn!(error = %e, "failed to write RPC response");
                     }
                 }
-                Err(e) => error!(error = %e, "router error"),
+                Err(e) => tracing::error!(error = %e, "router error"),
             }
         }
         stopped = send.stopped() => {
             if let Err(e) = stopped {
-                debug!(error = %e, "send stream stopped() finished with error");
+                tracing::debug!(error = %e, "send stream stopped() finished with error");
             }
-            debug!("client stopped receive side; in-flight handler dropped if still running");
+            tracing::debug!("client stopped receive side; in-flight handler dropped if still running");
         }
     }
 }
@@ -124,7 +136,6 @@ impl Endpoint {
             tokio::spawn(async move {
                 match incoming.await {
                     Ok(conn) => {
-                        // Errors are logged inside `serve_incoming`; nothing to do here but finish the task.
                         let _ = Peer { conn, ext: Extensions::new() }.serve_incoming(router).await;
                     }
                     Err(e) => tracing::error!("Connection failed: {e}"),
@@ -159,7 +170,7 @@ impl Peer {
         S: Clone + Send + Sync + 'static,
     {
         let peer = crate::Peer::from(self.clone());
-        let span = info_span!("quic_peer", peer_id = self.conn.stable_id() as u64);
+        let span = trace_span!("quic_peer", peer_id = self.conn.stable_id() as u64);
 
         async move {
             loop {

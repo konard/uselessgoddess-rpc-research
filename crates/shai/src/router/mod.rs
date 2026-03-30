@@ -56,7 +56,7 @@ impl<S: Clone + Send + Sync + 'static> tower::Service<(crate::Peer, rpc::Frame)>
             id: req.id.into_response(),
             flags: Flags::EMPTY,
             status: Status::Ok,
-            trace_id: req.trace_id,
+            trace: req.trace,
             payload: Bytes::new(),
         };
 

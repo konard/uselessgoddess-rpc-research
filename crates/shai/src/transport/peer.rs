@@ -2,7 +2,7 @@ use std::convert::Infallible;
 use std::net::SocketAddr;
 
 use crate::router::Router;
-use crate::rpc::Frame;
+use crate::rpc::{Frame, Trace};
 use crate::{Archive, Error, Extensions, FromRequest, RequestContext, local, rpc};
 
 #[derive(Clone)]
@@ -32,19 +32,19 @@ impl Peer {
     }
 
     pub async fn call<M: rpc::Message>(&self, req: &M) -> crate::Result<Archive<M::Response>> {
-        self.request_raw(req, [0; 16]).await
+        self.request_raw(req, Trace::none()).await
     }
 
     // TODO: make request builder to avooid this explicit trace id
     pub async fn request_raw<M: rpc::Message>(
         &self,
         req: &M,
-        trace_id: [u8; 16],
+        trace: Trace,
     ) -> crate::Result<Archive<M::Response>> {
         let payload = req.serialize_to_bytes().map_err(|_| rpc::Error::Encode)?;
 
         let frame =
-            Frame::new(M::ID, rpc::Flags::EMPTY, rpc::Status::Ok, payload).with_trace(trace_id);
+            Frame::new(M::ID, rpc::Flags::EMPTY, rpc::Status::Ok, payload).with_trace(trace);
 
         let frame = match &self.inner {
             PeerInner::Quic(p) => p.exchange_frame(frame).await?,

@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use shai::extract::State;
-use shai::rpc::{Flags, Message, MessageId, Status};
+use shai::rpc::{Flags, Message, MessageId, Status, Trace};
 use shai::{Archive, Peer, Router, local, rpc};
 use tower::ServiceExt;
 
@@ -47,9 +47,9 @@ async fn not_found() {
 
     let ghost_frame =
         rpc::Frame::new(MessageId::request(999), Flags::EMPTY, Status::Ok, Bytes::new())
-            .with_trace([1; 16]);
+            .with_trace(Trace([1; 16]));
     let response = router.oneshot((peer, ghost_frame)).await.unwrap();
 
     assert_eq!(response.status, Status::NotFound);
-    assert_eq!(response.trace_id, [1; 16]);
+    assert_eq!(response.trace, Trace([1; 16]));
 }
