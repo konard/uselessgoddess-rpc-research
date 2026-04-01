@@ -6,6 +6,7 @@ use bytes::Bytes;
 use crate::Message;
 use crate::router::FromRequest;
 use crate::rpc::{self, Frame};
+use crate::util::BoxFuture;
 
 pub struct RequestContext<S> {
     pub peer: crate::Peer,
@@ -17,6 +18,23 @@ pub trait Handler<M: Message, S, T>: Clone + Send + Sync + 'static {
     type Future: Future<Output = rpc::Result<M::Response>> + Send + 'static;
 
     fn call(self, ctx: RequestContext<S>) -> Self::Future;
+}
+
+pub trait ErasedHandler<S>: Send + Sync {
+    fn handle(&self, ctx: RequestContext<S>) -> BoxFuture<'static, rpc::Result<Bytes>>;
+}
+
+impl<M, S, H, T> ErasedHandler<S> for TypedHandler<M, H, T>
+where
+    M: Message,
+    H: Handler<M, S, T>,
+    S: Send + Sync + 'static,
+{
+    fn handle(&self, ctx: RequestContext<S>) -> BoxFuture<'static, rpc::Result<Bytes>> {
+        let fut = self.handler.clone().call(ctx);
+
+        Box::pin(async move { crate::rpc::Serialize::serialize_to_bytes(&fut.await?) })
+    }
 }
 
 pub struct TypedHandler<M, H, T> {
