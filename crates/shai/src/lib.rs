@@ -88,3 +88,8 @@ where
         self.map_err(crate::Error::transport)
     }
 }
+
+pub struct Request {
+    pub peer: Peer,
+    pub frame: rpc::Frame,
+}

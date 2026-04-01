@@ -5,7 +5,7 @@ use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 use shai::extract::*;
 use shai::rpc::{self, Flags, Frame, Message, Status};
 use shai::transport::local;
-use shai::{Archive, Peer, Router};
+use shai::{Archive, Peer, Request, Router};
 use tower::{Service, ServiceBuilder, ServiceExt};
 
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
@@ -47,11 +47,10 @@ fn bench_router_throughput(c: &mut Criterion) {
     group.bench_function("zero_copy_unary", |b| {
         b.to_async(&rt).iter(|| {
             let mut svc = app.clone();
-            let input = frame.clone();
-            let peer = peer.clone();
+            let request = Request { peer: peer.clone(), frame: frame.clone() };
 
             async move {
-                let response = svc.ready().await.unwrap().call((peer, input)).await.unwrap();
+                let response = svc.ready().await.unwrap().call(request).await.unwrap();
                 black_box(response);
             }
         });

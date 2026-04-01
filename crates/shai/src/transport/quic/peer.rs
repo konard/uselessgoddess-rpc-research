@@ -8,11 +8,11 @@ use tower::{Service, ServiceExt};
 use tracing::{Instrument, debug, trace_span, warn};
 
 use super::Error;
-use crate::IntoTransport;
 use crate::router::Router;
 use crate::rpc::Frame;
 use crate::transport::Extensions;
 use crate::transport::codec::{self, FrameCodec};
+use crate::{IntoTransport, Request};
 
 /// Write a [`Frame`] to a QUIC send stream without an intermediate encoding buffer.
 async fn write_frame(send: &mut quinn::SendStream, frame: Frame) -> Result<(), Error> {
@@ -75,7 +75,7 @@ async fn process_rpc_frame<S>(
 
     tokio::select! {
         biased;
-        result = router.call((peer, frame)) => {
+        result = router.call(Request { peer, frame }) => {
             match result {
                 Ok(resp_frame) => {
                     if let Err(e) = super::peer::write_frame(&mut send, resp_frame).await {

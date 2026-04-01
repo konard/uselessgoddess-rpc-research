@@ -5,7 +5,7 @@ use tokio::sync::{mpsc, oneshot};
 use tower::{Service, ServiceExt};
 
 use crate::rpc::Frame;
-use crate::{Error, Extensions, Router};
+use crate::{Error, Extensions, Request, Router};
 
 type FrameChannel = mpsc::Sender<(Frame, oneshot::Sender<Frame>)>;
 
@@ -58,7 +58,7 @@ impl Peer {
                 let mut svc = router.clone();
                 tokio::spawn(async move {
                     if let Ok(svc) = svc.ready().await
-                        && let Ok(frame) = svc.call((peer, frame)).await
+                        && let Ok(frame) = svc.call(Request { peer, frame }).await
                     {
                         let _ = res_tx.send(frame);
                     }

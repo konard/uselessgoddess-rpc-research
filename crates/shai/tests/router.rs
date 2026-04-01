@@ -4,7 +4,7 @@ use bytes::Bytes;
 use shai::extract::State;
 use shai::rpc::{Flags, Message, MessageId, Status, Trace};
 use shai::transport::local;
-use shai::{Archive, Peer, Router, rpc};
+use shai::{Archive, Peer, Request, Router, rpc};
 use tower::ServiceExt;
 
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
@@ -32,7 +32,7 @@ async fn router_ping_pong() {
     let payload = rpc::Serialize::serialize_to_bytes(&request_data).unwrap();
 
     let request_frame = rpc::Frame::new(Ping::ID, Flags::EMPTY, Status::Ok, payload);
-    let response_frame = router.oneshot((peer, request_frame)).await.unwrap();
+    let response_frame = router.oneshot(Request { peer, frame: request_frame }).await.unwrap();
 
     assert_eq!(response_frame.id, Ping::ID.into_response());
 
@@ -49,7 +49,7 @@ async fn not_found() {
     let ghost_frame =
         rpc::Frame::new(MessageId::request(999), Flags::EMPTY, Status::Ok, Bytes::new())
             .with_trace(Trace([1; 16]));
-    let response = router.oneshot((peer, ghost_frame)).await.unwrap();
+    let response = router.oneshot(Request { peer, frame: ghost_frame }).await.unwrap();
 
     assert_eq!(response.status, Status::NotFound);
     assert_eq!(response.trace, Trace([1; 16]));

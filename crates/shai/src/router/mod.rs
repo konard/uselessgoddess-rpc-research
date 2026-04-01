@@ -1,6 +1,7 @@
 mod context;
 pub mod extract;
 
+use std::collections::hash_map::Entry;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 
@@ -8,6 +9,7 @@ use bytes::Bytes;
 pub use context::{Handler, RequestContext, TypedHandler};
 pub use extract::FromRequest;
 
+use crate::Request;
 use crate::rpc::{self, Flags, MessageId, Status};
 
 type Routes<S> = rustc_hash::FxHashMap<MessageId, Arc<dyn context::ErasedHandler<S>>>;
@@ -32,14 +34,14 @@ impl<S: Send + Sync + 'static> Router<S> {
         let routes =
             Arc::get_mut(&mut self.routes).expect("Cannot add routes after router is shared");
 
-        if routes.contains_key(&M::ID) {
+        if let Entry::Vacant(_) = routes.entry(M::ID) {
+            routes.insert(M::ID, Arc::new(TypedHandler::<M, H, T>::new(handler)));
+        } else {
             panic!(
                 "Duplicate route: MessageId({}) already registered. \
              Check your shai::rpc! macro invocations.",
                 M::ID.as_u16()
             );
-        } else {
-            routes.insert(M::ID, Arc::new(TypedHandler::<M, H, T>::new(handler)));
         }
 
         self
@@ -47,7 +49,7 @@ impl<S: Send + Sync + 'static> Router<S> {
 }
 
 // TODO: use alternative of `axum::FromRef` to avoid explicit `Clone`
-impl<S: Clone + Send + Sync + 'static> tower::Service<(crate::Peer, rpc::Frame)> for Router<S> {
+impl<S: Clone + Send + Sync + 'static> tower::Service<Request> for Router<S> {
     type Response = rpc::Frame;
     type Error = rpc::Error;
     type Future = impl Future<Output = Result<Self::Response, Self::Error>> + Send;
@@ -56,7 +58,7 @@ impl<S: Clone + Send + Sync + 'static> tower::Service<(crate::Peer, rpc::Frame)>
         Poll::Ready(Ok(()))
     }
 
-    fn call(&mut self, (peer, req): (crate::Peer, rpc::Frame)) -> Self::Future {
+    fn call(&mut self, Request { peer, frame: req }: Request) -> Self::Future {
         let (routes, state) = (self.routes.clone(), self.state.clone());
 
         let mut frame = rpc::Frame {
