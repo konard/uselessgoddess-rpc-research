@@ -22,8 +22,8 @@ shai::rpc! {
 }
 
 #[shai::handler]
-async fn handler(task: Archive<farm::Task>) -> farm::Result {
-    todo!()
+async fn _handler(_task: Archive<farm::Task>) -> farm::Result {
+    unreachable!()
 }
 
 #[test]
