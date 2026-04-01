@@ -29,11 +29,18 @@ impl<S: Send + Sync + 'static> Router<S> {
         H: Handler<M, S, T>,
         T: 'static,
     {
-        let erased = Arc::new(TypedHandler::<M, H, T>::new(handler));
+        let routes =
+            Arc::get_mut(&mut self.routes).expect("Cannot add routes after router is shared");
 
-        Arc::get_mut(&mut self.routes)
-            .expect("Cannot add routes after router is shared")
-            .insert(M::ID, erased);
+        if routes.contains_key(&M::ID) {
+            panic!(
+                "Duplicate route: MessageId({}) already registered. \
+             Check your shai::rpc! macro invocations.",
+                M::ID.as_u16()
+            );
+        } else {
+            routes.insert(M::ID, Arc::new(TypedHandler::<M, H, T>::new(handler)));
+        }
 
         self
     }
