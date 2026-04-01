@@ -1,13 +1,14 @@
 #![feature(never_type, impl_trait_in_assoc_type)]
 
 mod archive;
-pub mod local;
+mod peer;
 mod router;
 pub mod rpc;
 pub mod transport;
 pub mod util;
 
 pub use archive::Archive;
+pub use peer::Peer;
 pub use router::{FromRequest, Handler, RequestContext, Router, extract};
 pub use rpc::Message;
 /// Marks RPC payload types for `rkyv` wire format: adds
@@ -37,7 +38,7 @@ pub use rpc::Message;
 /// ```
 #[cfg(feature = "macros")]
 pub use shai_macros::{handler, message};
-pub use transport::{Extensions, Peer};
+pub use transport::Extensions;
 
 #[macro_export]
 macro_rules! rpc {

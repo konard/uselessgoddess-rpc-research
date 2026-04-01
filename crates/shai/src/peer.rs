@@ -5,11 +5,12 @@ use std::time::Duration;
 
 use crate::router::Router;
 use crate::rpc::{Frame, Trace};
-use crate::{Archive, Error, Extensions, FromRequest, RequestContext, local, rpc};
+use crate::transport::{local, quic};
+use crate::{Archive, Error, Extensions, FromRequest, RequestContext, rpc};
 
 #[derive(Clone)]
 enum PeerInner {
-    Quic(super::quic::Peer),
+    Quic(quic::Peer),
     Local(local::Peer),
 }
 
@@ -87,8 +88,8 @@ impl Peer {
     }
 }
 
-impl From<super::quic::Peer> for Peer {
-    fn from(peer: super::quic::Peer) -> Self {
+impl From<quic::Peer> for Peer {
+    fn from(peer: quic::Peer) -> Self {
         Self { inner: PeerInner::Quic(peer) }
     }
 }

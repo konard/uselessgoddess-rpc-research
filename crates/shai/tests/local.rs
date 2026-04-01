@@ -1,6 +1,7 @@
 use std::time::Duration;
 
-use shai::{Peer, Router, local};
+use shai::transport::local;
+use shai::{Peer, Router};
 
 #[tokio::test]
 async fn serve_completes() {

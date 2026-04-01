@@ -3,7 +3,8 @@ use std::sync::Arc;
 use bytes::Bytes;
 use shai::extract::State;
 use shai::rpc::{Flags, Message, MessageId, Status, Trace};
-use shai::{Archive, Peer, Router, local, rpc};
+use shai::transport::local;
+use shai::{Archive, Peer, Router, rpc};
 use tower::ServiceExt;
 
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]

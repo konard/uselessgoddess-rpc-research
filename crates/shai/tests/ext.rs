@@ -1,6 +1,7 @@
 use shai::extract::Extension;
 use shai::rpc::Status;
-use shai::{Archive, Router, local};
+use shai::transport::local;
+use shai::{Archive, Router};
 
 #[derive(Debug, PartialEq, Clone, Copy)]
 pub struct WorkerId(pub [u8; 16]);

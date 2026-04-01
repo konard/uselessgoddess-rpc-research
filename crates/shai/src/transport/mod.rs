@@ -1,12 +1,11 @@
 pub mod codec;
-mod peer;
+pub mod local;
 pub mod quic;
 
 use std::ops::Deref;
 use std::sync::Arc;
 
 use parking_lot::RwLock;
-pub use peer::Peer;
 
 use crate::util;
 
