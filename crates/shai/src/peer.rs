@@ -7,7 +7,6 @@ use std::time::Duration;
 use crate::router::Router;
 use crate::rpc::{Frame, Trace};
 use crate::transport::{local, quic};
-use crate::util::BoxFuture;
 use crate::{Archive, Error, Extensions, FromRequest, Message, RequestContext, Result, rpc};
 
 #[derive(Clone)]
@@ -195,7 +194,7 @@ where
 impl tower::Service<Frame> for Peer {
     type Response = Frame;
     type Error = Error;
-    type Future = BoxFuture<'static, Result<Self::Response, Self::Error>>;
+    type Future = impl Future<Output = Result<Self::Response, Self::Error>> + Send;
 
     fn poll_ready(&mut self, _: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
         Poll::Ready(Ok(()))
@@ -203,12 +202,12 @@ impl tower::Service<Frame> for Peer {
 
     fn call(&mut self, frame: Frame) -> Self::Future {
         let peer = self.clone();
-        Box::pin(async move {
+        async move {
             match peer.inner {
                 PeerInner::Quic(p) => p.exchange_frame(frame).await,
                 PeerInner::Local(p) => p.exchange_frame(frame).await,
             }
-        })
+        }
     }
 }
 

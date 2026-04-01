@@ -58,7 +58,7 @@ macro_rules! impl_handler {
             Fut: Future<Output = M::Response> + Send,
             $( $ty: FromRequest<S> + Send, )*
         {
-            type Future = BoxFuture<'static, rpc::Result<M::Response>>;
+            type Future = impl Future<Output = rpc::Result<M::Response>> + Send + 'static;
 
             fn call(self, ctx: RequestContext<S>) -> Self::Future {
                 Box::pin(async move {
