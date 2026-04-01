@@ -22,11 +22,8 @@ shai::rpc! {
     1: SmallRequest => SmallResponse
 }
 
-async fn bench_handler(
-    State(state): State<u64>,
-    req: Archive<SmallRequest>,
-) -> rpc::Result<SmallResponse> {
-    Ok(SmallResponse { result: req.id + state })
+async fn bench_handler(State(state): State<u64>, req: Archive<SmallRequest>) -> SmallResponse {
+    SmallResponse { result: req.id + state }
 }
 
 fn bench_router_throughput(c: &mut Criterion) {
