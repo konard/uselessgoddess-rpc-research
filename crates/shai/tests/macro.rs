@@ -1,5 +1,7 @@
 #![cfg(feature = "macros")]
 
+use shai::Archive;
+
 #[shai::message]
 mod farm {
     #[derive(Debug)]
@@ -19,6 +21,11 @@ shai::rpc! {
     0x7000: farm::Task => farm::Result,
 }
 
+#[shai::handler]
+async fn handler(task: Archive<farm::Task>) -> farm::Result {
+    todo!()
+}
+
 #[test]
 fn message_mod_compiles() {
     let _ = farm::Task { n: 1 };
@@ -28,7 +35,6 @@ fn message_mod_compiles() {
 
 #[test]
 fn message_mod_debug() {
-    use shai::Archive;
     use shai::rpc::Serialize;
 
     let task = farm::Task { n: 1 };

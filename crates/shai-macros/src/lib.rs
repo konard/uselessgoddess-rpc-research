@@ -2,8 +2,11 @@
 //!
 //! See `#[shai::message]` on the `shai` crate re-export.
 
+mod debug;
+
 use proc_macro::TokenStream;
 use quote::{ToTokens, quote};
+use syn::parse::Parse;
 use syn::punctuated::Punctuated;
 use syn::spanned::Spanned;
 use syn::{Attribute, Item, Path, Token, parse_macro_input, parse_quote};
@@ -41,6 +44,36 @@ pub fn message(attr: TokenStream, item: TokenStream) -> TokenStream {
         return e.to_compile_error().into();
     }
     quote!(#item).into()
+}
+
+#[proc_macro_attribute]
+pub fn handler(attr: TokenStream, input: TokenStream) -> TokenStream {
+    expand_attr_with(attr, input, debug::handler_impl)
+}
+
+fn expand_attr_with<F, A, I, K>(attr: TokenStream, input: TokenStream, f: F) -> TokenStream
+where
+    F: FnOnce(A, I) -> K,
+    A: Parse,
+    I: Parse,
+    K: ToTokens,
+{
+    let expand_result = (|| {
+        let attr = syn::parse(attr)?;
+        let input = syn::parse(input)?;
+        Ok(f(attr, input))
+    })();
+    expand(expand_result)
+}
+
+fn expand<T>(result: syn::Result<T>) -> TokenStream
+where
+    T: ToTokens,
+{
+    match result {
+        Ok(tokens) => (quote! { #tokens }).into(),
+        Err(err) => err.into_compile_error().into(),
+    }
 }
 
 fn apply_top_level(item: &mut Item) -> syn::Result<()> {

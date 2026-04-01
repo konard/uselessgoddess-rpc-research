@@ -36,7 +36,7 @@ pub use rpc::Message;
 /// }
 /// ```
 #[cfg(feature = "macros")]
-pub use shai_macros::message;
+pub use shai_macros::{handler, message};
 pub use transport::{Extensions, Peer};
 
 #[macro_export]
