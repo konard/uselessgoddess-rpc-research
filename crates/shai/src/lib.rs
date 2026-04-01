@@ -8,7 +8,7 @@ pub mod transport;
 pub mod util;
 
 pub use archive::Archive;
-pub use peer::Peer;
+pub use peer::{Peer, TypedClient};
 pub use router::{FromRequest, Handler, RequestContext, Router, extract};
 pub use rpc::Message;
 /// Marks RPC payload types for `rkyv` wire format: adds

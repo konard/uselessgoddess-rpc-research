@@ -1,12 +1,14 @@
 use std::convert::Infallible;
 use std::io;
 use std::net::SocketAddr;
+use std::task::{Context, Poll};
 use std::time::Duration;
 
 use crate::router::Router;
 use crate::rpc::{Frame, Trace};
 use crate::transport::{local, quic};
-use crate::{Archive, Error, Extensions, FromRequest, RequestContext, rpc};
+use crate::util::BoxFuture;
+use crate::{Archive, Error, Extensions, FromRequest, Message, RequestContext, Result, rpc};
 
 #[derive(Clone)]
 enum PeerInner {
@@ -34,12 +36,12 @@ impl Peer {
         }
     }
 
-    pub fn call<'a, M: rpc::Message>(&'a self, req: &'a M) -> CallBuilder<'a, M> {
-        CallBuilder { peer: self, req, trace: Trace::none(), timeout: None }
+    pub fn call<'a, M: rpc::Message>(&'a self, req: &'a M) -> CallBuilder<'a, Self, M> {
+        CallBuilder { service: self.clone(), req, trace: Trace::none(), timeout: None }
     }
 
     // TODO: make request builder to avooid this explicit trace id
-    pub async fn request_raw<M: rpc::Message>(
+    pub async fn request_raw<M: Message>(
         &self,
         req: &M,
         trace: Trace,
@@ -108,14 +110,19 @@ impl<S: Send + Sync + 'static> FromRequest<S> for Peer {
     }
 }
 
-pub struct CallBuilder<'a, M: rpc::Message> {
-    peer: &'a Peer,
+pub struct CallBuilder<'a, S, M: Message> {
+    service: S,
     req: &'a M,
     trace: Trace,
     timeout: Option<Duration>,
 }
 
-impl<'a, M: rpc::Message> CallBuilder<'a, M> {
+impl<'a, S, M: Message> CallBuilder<'a, S, M>
+where
+    S: tower::Service<Frame, Response = Frame, Error = Error>,
+    S::Future: Send,
+    M: Message,
+{
     pub fn trace(mut self, trace: Trace) -> Self {
         self.trace = trace;
         self
@@ -135,19 +142,46 @@ impl<'a, M: rpc::Message> CallBuilder<'a, M> {
         self
     }
 
-    pub async fn send(self) -> crate::Result<Archive<M::Response>> {
-        let fut = self.peer.request_raw(self.req, self.trace);
+    fn prepare_frame(&self) -> Result<Frame> {
+        let payload = self.req.serialize_to_bytes().map_err(|_| rpc::Error::Encode)?;
 
-        match self.timeout {
-            Some(timeout) => tokio::time::timeout(timeout, fut).await.map_err(|_| {
-                crate::Error::transport(io::Error::new(io::ErrorKind::TimedOut, "RPC timeout"))
+        Ok(Frame::new(M::ID, rpc::Flags::EMPTY, rpc::Status::Ok, payload).with_trace(self.trace))
+    }
+
+    async fn send_raw(mut self, frame: Frame) -> Result<Frame> {
+        use tower::ServiceExt;
+
+        let svc = self.service.ready().await?;
+
+        let fut = svc.call(frame);
+
+        let frame = match self.timeout {
+            Some(duration) => tokio::time::timeout(duration, fut).await.map_err(|_| {
+                Error::transport(io::Error::new(io::ErrorKind::TimedOut, "RPC call timed out"))
             })?,
             None => fut.await,
+        }?;
+
+        if frame.status != rpc::Status::Ok {
+            return Err(Error::Status { status: frame.status, payload: frame.payload });
         }
+
+        Ok(frame)
+    }
+
+    pub async fn send(self) -> crate::Result<Archive<M::Response>> {
+        let frame = self.prepare_frame()?;
+        let frame = self.send_raw(frame).await?;
+        Archive::new(frame.payload).map_err(Into::into)
     }
 }
 
-impl<'a, M: rpc::Message> IntoFuture for CallBuilder<'a, M> {
+impl<'a, S, M: Message> IntoFuture for CallBuilder<'a, S, M>
+where
+    S: tower::Service<Frame, Response = Frame, Error = Error> + Clone + Send + 'static,
+    S::Future: Send,
+    M: Message,
+{
     type Output = crate::Result<Archive<M::Response>>;
 
     type IntoFuture = impl Future<Output = Self::Output> + Send + 'a;
@@ -155,5 +189,44 @@ impl<'a, M: rpc::Message> IntoFuture for CallBuilder<'a, M> {
     #[inline(always)]
     fn into_future(self) -> Self::IntoFuture {
         self.send()
+    }
+}
+
+impl tower::Service<Frame> for Peer {
+    type Response = Frame;
+    type Error = Error;
+    type Future = BoxFuture<'static, Result<Self::Response, Self::Error>>;
+
+    fn poll_ready(&mut self, _: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn call(&mut self, frame: Frame) -> Self::Future {
+        let peer = self.clone();
+        Box::pin(async move {
+            match peer.inner {
+                PeerInner::Quic(p) => p.exchange_frame(frame).await,
+                PeerInner::Local(p) => p.exchange_frame(frame).await,
+            }
+        })
+    }
+}
+
+#[derive(Clone)]
+pub struct TypedClient<S> {
+    service: S,
+}
+
+impl<S> TypedClient<S>
+where
+    S: tower::Service<Frame, Response = Frame, Error = Error> + Clone + Send + 'static,
+    S::Future: Send,
+{
+    pub fn new(service: S) -> Self {
+        Self { service }
+    }
+
+    pub fn call<'a, M: Message>(&'a self, req: &'a M) -> CallBuilder<'a, S, M> {
+        CallBuilder { service: self.service.clone(), req, trace: Trace::none(), timeout: None }
     }
 }
