@@ -7,32 +7,27 @@ use std::task::{Context, Poll};
 use bytes::Bytes;
 pub use context::{Handler, RequestContext, TypedHandler};
 pub use extract::FromRequest;
-use tower::{Layer, Service, ServiceExt};
+use tower::{Layer, Service};
 
 use crate::rpc::{self, Flags, MessageId, Status};
 use crate::util::BoxFuture;
 
-trait ErasedRoute<S>: Send + Sync {
-    fn clone_box(&self) -> Box<dyn ErasedRoute<S>>;
-    fn call_route(&self, ctx: RequestContext<S>) -> BoxFuture<'static, rpc::Result<Bytes>>;
+trait DispatchRoute<S>: Send + Sync {
+    fn handle(&self, ctx: RequestContext<S>) -> BoxFuture<'static, rpc::Result<Bytes>>;
 }
 
-impl<S: Send + 'static, T: Send + Sync + 'static> ErasedRoute<S> for T
+impl<S: Send + 'static, T: Send + Sync + 'static> DispatchRoute<S> for T
 where
     T: Service<RequestContext<S>, Response = Bytes, Error = rpc::Error> + Clone,
     T::Future: Send + 'static,
 {
-    fn clone_box(&self) -> Box<dyn ErasedRoute<S>> {
-        Box::new(self.clone())
-    }
-
-    fn call_route(&self, ctx: RequestContext<S>) -> BoxFuture<'static, rpc::Result<Bytes>> {
-        let svc = self.clone();
-        Box::pin(async move { svc.oneshot(ctx).await })
+    fn handle(&self, ctx: RequestContext<S>) -> BoxFuture<'static, rpc::Result<Bytes>> {
+        let mut svc = self.clone();
+        Box::pin(async move { svc.call(ctx).await })
     }
 }
 
-pub struct Route<S>(Box<dyn ErasedRoute<S>>);
+pub struct Route<S>(Arc<dyn DispatchRoute<S>>);
 
 impl<S: Send + Sync + 'static> Service<RequestContext<S>> for Route<S> {
     type Response = Bytes;
@@ -46,7 +41,7 @@ impl<S: Send + Sync + 'static> Service<RequestContext<S>> for Route<S> {
 
     #[inline]
     fn call(&mut self, req: RequestContext<S>) -> Self::Future {
-        self.0.call_route(req)
+        self.0.handle(req)
     }
 }
 type Routes<S> = rustc_hash::FxHashMap<MessageId, Route<S>>;
@@ -59,7 +54,7 @@ pub struct Router<S> {
 
 impl<S> Clone for Route<S> {
     fn clone(&self) -> Self {
-        Self(self.0.clone_box())
+        Self(Arc::clone(&self.0))
     }
 }
 
@@ -75,7 +70,7 @@ impl<S: Send + Sync + 'static> Router<S> {
         T: 'static,
     {
         let svc = TypedHandler::<M, H, T>::new(handler);
-        let route = Route(Box::new(svc));
+        let route = Route(Arc::new(svc));
 
         Arc::get_mut(&mut self.routes)
             .expect("Cannot add routes after router is shared")
@@ -95,7 +90,7 @@ impl<S: Send + Sync + 'static> Router<S> {
             Arc::get_mut(&mut self.routes).expect("Cannot add layers after router is shared");
 
         for (_, route) in routes.iter_mut() {
-            *route = Route(Box::new(layer.clone().layer(route.clone())));
+            *route = Route(Arc::new(layer.clone().layer(route.clone())));
         }
         self
     }
@@ -125,7 +120,7 @@ impl<S: Clone + Send + Sync + 'static> Service<(crate::Peer, rpc::Frame)> for Ro
         async move {
             if let Some(route) = routes.get(&req.id) {
                 let ctx = RequestContext { peer, frame: req, state };
-                match route.clone().oneshot(ctx).await {
+                match route.clone().call(ctx).await {
                     Ok(payload) => frame.payload = payload,
                     Err(err) => {
                         frame.status = Status::from(&err);
