@@ -8,10 +8,9 @@ async fn serve_completes() {
     let local = local::Peer::new().connect(router);
     let peer = Peer::from(local);
 
-    tokio::time::timeout(
-        Duration::from_millis(50),
-        async { peer.serve(Router::new(())).await.expect("local serve returns Ok") },
-    )
+    tokio::time::timeout(Duration::from_millis(50), async {
+        peer.serve(Router::new(())).await.expect("local serve returns Ok")
+    })
     .await
     .expect("serve should not block on local transport");
 }

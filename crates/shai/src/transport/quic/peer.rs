@@ -54,7 +54,7 @@ async fn serve_incoming_stream<S>(
 #[tracing::instrument(
     level = "trace",
     name = "rpc_handler",
-    skip(router, peer, send, frame), 
+    skip(router, peer, send, frame),
     fields(
         msg = frame.id.as_u16(),
         trace = %frame.trace,

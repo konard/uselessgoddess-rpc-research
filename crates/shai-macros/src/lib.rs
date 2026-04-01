@@ -3,10 +3,10 @@
 //! See `#[shai::message]` on the `shai` crate re-export.
 
 use proc_macro::TokenStream;
-use quote::{quote, ToTokens};
+use quote::{ToTokens, quote};
 use syn::punctuated::Punctuated;
 use syn::spanned::Spanned;
-use syn::{parse_macro_input, parse_quote, Attribute, Item, Path, Token};
+use syn::{Attribute, Item, Path, Token, parse_macro_input, parse_quote};
 
 /// Applies `#[derive(::rkyv::Archive, ::rkyv::Serialize, ::rkyv::Deserialize)]` to a struct or enum,
 /// merging with an existing `#[derive(...)]` if present.
@@ -81,15 +81,12 @@ fn path_last_ident(path: &Path) -> Option<&syn::Ident> {
 }
 
 fn paths_have_ident(paths: &Punctuated<Path, Token![,]>, want: &str) -> bool {
-    paths
-        .iter()
-        .any(|p| path_last_ident(p).is_some_and(|i| i == want))
+    paths.iter().any(|p| path_last_ident(p).is_some_and(|i| i == want))
 }
 
 fn any_derive_has_debug(attrs: &[Attribute]) -> bool {
     attrs.iter().filter(|a| a.path().is_ident("derive")).any(|attr| {
-        attr
-            .parse_args_with(Punctuated::<Path, Token![,]>::parse_terminated)
+        attr.parse_args_with(Punctuated::<Path, Token![,]>::parse_terminated)
             .map(|p| paths_have_ident(&p, "Debug"))
             .unwrap_or(false)
     })

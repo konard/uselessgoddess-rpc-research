@@ -10,8 +10,6 @@ pub mod util;
 pub use archive::Archive;
 pub use router::{FromRequest, Handler, RequestContext, Router, extract};
 pub use rpc::Message;
-pub use transport::{Extensions, Peer};
-
 /// Marks RPC payload types for `rkyv` wire format: adds
 /// `Archive`, `Serialize`, and `Deserialize` derives (merged with any existing `#[derive]`).
 /// If any `#[derive]` lists `Debug`, also adds `#[rkyv(derive(Debug))]` after the rkyv derives so
@@ -39,6 +37,7 @@ pub use transport::{Extensions, Peer};
 /// ```
 #[cfg(feature = "macros")]
 pub use shai_macros::message;
+pub use transport::{Extensions, Peer};
 
 #[macro_export]
 macro_rules! rpc {

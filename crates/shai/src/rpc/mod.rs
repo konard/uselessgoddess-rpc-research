@@ -94,6 +94,7 @@ impl Message for () {
 
     type Response = ();
 }
+
 pub trait Archive: Send + Sync + 'static {
     type Archived: 'static;
 
@@ -140,7 +141,7 @@ where
         rkyv::api::high::HighSerializer<
             rkyv::util::AlignedVec,
             rkyv::ser::allocator::ArenaHandle<'a>,
-            rkyv::rancor::Error, 
+            rkyv::rancor::Error,
         >
     >,
 {

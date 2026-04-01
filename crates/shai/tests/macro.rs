@@ -28,8 +28,8 @@ fn message_mod_compiles() {
 
 #[test]
 fn message_mod_debug() {
-    use shai::rpc::Serialize;
     use shai::Archive;
+    use shai::rpc::Serialize;
 
     let task = farm::Task { n: 1 };
     let bytes = task.serialize_to_bytes().unwrap();
