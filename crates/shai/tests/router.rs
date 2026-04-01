@@ -33,7 +33,7 @@ async fn router_ping_pong() {
     let request_frame = rpc::Frame::new(Ping::ID, Flags::EMPTY, Status::Ok, payload);
     let response_frame = router.oneshot((peer, request_frame)).await.unwrap();
 
-    assert_eq!(response_frame.id, Pong::ID);
+    assert_eq!(response_frame.id, Ping::ID.into_response());
 
     let archived = <Pong as rpc::Archive>::access_bytes(&response_frame.payload).unwrap();
 

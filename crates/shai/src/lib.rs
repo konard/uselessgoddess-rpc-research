@@ -46,11 +46,6 @@ macro_rules! rpc {
             const ID: $crate::rpc::MessageId = $crate::rpc::MessageId::request($id);
             type Response = $res;
         }
-
-        impl $crate::rpc::Message for $res {
-            const ID: $crate::rpc::MessageId = $crate::rpc::MessageId::response($id);
-            type Response = ();
-        }
     )*};
 }
 

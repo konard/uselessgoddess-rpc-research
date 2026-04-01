@@ -86,13 +86,7 @@ impl From<&Error> for Status {
 pub trait Message: Archive + Serialize {
     const ID: MessageId;
 
-    type Response: Message;
-}
-
-impl Message for () {
-    const ID: MessageId = MessageId::response(0x7FFF);
-
-    type Response = ();
+    type Response: Archive + Serialize; 
 }
 
 pub trait Archive: Send + Sync + 'static {
