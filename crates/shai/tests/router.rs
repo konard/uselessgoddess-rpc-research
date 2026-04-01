@@ -18,8 +18,8 @@ rpc! {
     1: Ping => Pong,
 }
 
-async fn handle_ping(State(counter): State<u64>, req: Archive<Ping>) -> rpc::Result<Pong> {
-    Ok(Pong(req.0 + counter))
+async fn handle_ping(State(counter): State<u64>, req: Archive<Ping>) -> Pong {
+    Pong(req.0 + counter)
 }
 
 #[tokio::test]

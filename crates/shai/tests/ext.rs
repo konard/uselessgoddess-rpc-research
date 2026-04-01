@@ -1,5 +1,5 @@
 use shai::extract::Extension;
-use shai::rpc::{self, Status};
+use shai::rpc::Status;
 use shai::{Archive, Router, local};
 
 #[derive(Debug, PartialEq, Clone, Copy)]
@@ -25,25 +25,25 @@ pub struct MarketRes {
 }
 
 shai::rpc! {
-    10: AuthReq => AuthRes,
+    10: AuthReq => Option<AuthRes>,
     11: MarketReq => MarketRes,
 }
 
-async fn handle_auth(peer: shai::Peer, req: Archive<AuthReq>) -> rpc::Result<AuthRes> {
+async fn handle_auth(peer: shai::Peer, req: Archive<AuthReq>) -> Option<AuthRes> {
     if req.0 == "777" {
         let token = WorkerId([0xde; 16]);
         peer.insert_extension(token);
-        Ok(AuthRes(token.0))
+        Some(AuthRes(token.0))
     } else {
-        Err(rpc::Error::Internal("Bad token".into()))
+        None
     }
 }
 
 async fn handle_market(
     req: Archive<MarketReq>,
     Extension(worker): Extension<WorkerId>,
-) -> rpc::Result<MarketRes> {
-    Ok(MarketRes { worker: worker.0, item_id: req.item_id.to_native() })
+) -> MarketRes {
+    MarketRes { worker: worker.0, item_id: req.item_id.to_native() }
 }
 
 #[tokio::test]
@@ -60,7 +60,7 @@ async fn router_extensions_state() -> shai::Result<()> {
         _ => panic!("Expected Status error!"),
     }
 
-    let auth_res = peer_1.call(&AuthReq("777".into())).await?;
+    let auth_res = peer_1.call(&AuthReq("777".into())).await?.deserialize().unwrap();
     assert_eq!(auth_res.0, [0xde; 16]);
 
     let market_res = peer_1.call(&market_req).await?;

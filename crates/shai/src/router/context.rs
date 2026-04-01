@@ -55,7 +55,7 @@ macro_rules! impl_handler {
             M: Message,
             S: Send + Sync + 'static,
             F: Fn($($ty,)*) -> Fut + Clone + Send + Sync + 'static,
-            Fut: Future<Output = rpc::Result<M::Response>> + Send,
+            Fut: Future<Output = M::Response> + Send,
             $( $ty: FromRequest<S> + Send, )*
         {
             type Future = BoxFuture<'static, rpc::Result<M::Response>>;
@@ -65,7 +65,7 @@ macro_rules! impl_handler {
                     $(
                         let $ty = $ty::from_request(&ctx).await.map_err(Into::into)?;
                     )*
-                    (self)($($ty,)*).await
+                    Ok((self)($($ty,)*).await)
                 })
             }
         }

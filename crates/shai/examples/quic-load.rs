@@ -5,7 +5,7 @@ use std::time::Instant;
 use quinn::VarInt;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use shai::transport::quic::Endpoint;
-use shai::{Archive, Peer, Router, rpc};
+use shai::{Archive, Peer, Router};
 
 #[shai::message]
 pub struct SmallReq([f32; 3]);
@@ -24,12 +24,12 @@ shai::rpc! {
     2: LargeReq => LargeRes,
 }
 
-async fn handle_small(_req: Archive<SmallReq>) -> rpc::Result<SmallRes> {
-    Ok(SmallRes(true))
+async fn handle_small(_req: Archive<SmallReq>) -> SmallRes {
+    SmallRes(true)
 }
 
-async fn handle_large(req: Archive<LargeReq>) -> rpc::Result<LargeRes> {
-    Ok(LargeRes(req.0.len() as u32))
+async fn handle_large(req: Archive<LargeReq>) -> LargeRes {
+    LargeRes(req.0.len() as u32)
 }
 
 fn generate_highload_tls() -> (quinn::ServerConfig, quinn::ClientConfig) {

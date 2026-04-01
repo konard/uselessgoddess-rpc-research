@@ -6,7 +6,7 @@ use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use shai::extract::State;
 use shai::rpc::Trace;
 use shai::transport::quic;
-use shai::{Archive, Error, Peer, Router, rpc};
+use shai::{Archive, Peer, Router};
 use tokio::sync::oneshot;
 
 #[shai::message]
@@ -22,13 +22,22 @@ pub struct FarmResult {
     processed: u64,
 }
 
-shai::rpc! {
-    1: FarmTask => FarmResult,
+#[shai::message]
+#[derive(Debug)]
+pub enum FarmError {
+    BadNode,
 }
 
-async fn handle(State(multiplier): State<u64>, req: Archive<FarmTask>) -> rpc::Result<FarmResult> {
+shai::rpc! {
+    1: FarmTask => Result<FarmResult, FarmError>,
+}
+
+async fn handle(
+    State(multiplier): State<u64>,
+    req: Archive<FarmTask>,
+) -> Result<FarmResult, FarmError> {
     if req.node_id == 999 {
-        return Err(rpc::Error::Internal("Bad node ID".to_string()));
+        return Err(FarmError::BadNode);
     }
 
     Ok(FarmResult { processed: req.task_size * multiplier })
@@ -96,17 +105,14 @@ async fn quic_e2e_rpc() {
     let request = FarmTask { node_id: 1, task_size: 5 };
     let trace = Trace([7u8; 16]);
 
-    let response = peer.request_raw(&request, trace).await.unwrap();
+    let response = peer.request_raw(&request, trace).await.unwrap().deserialize().unwrap();
     assert_eq!(response.processed, 50);
 
     let bad_request = FarmTask { node_id: 999, task_size: 5 };
-    let bad_response = peer.call(&bad_request).await;
+    let bad_response = peer.call(&bad_request).await.unwrap().deserialize();
 
     match bad_response {
-        Err(Error::Status { status, payload }) => {
-            assert_eq!(status, rpc::Status::InternalError);
-            assert_eq!(payload.as_ref(), b"Bad node ID");
-        }
+        Err(FarmError::BadNode) => {}
         _ => panic!("Expected RPC Internal Error"),
     }
 }
@@ -133,7 +139,8 @@ async fn endpoint_accept_incoming() {
         client.connect(bound_addr, "localhost").await.map(Peer::from).expect("Failed to connect");
     ready_rx.await.expect("server accepted");
 
-    let response = peer.call(&FarmTask { node_id: 2, task_size: 3 }).await.unwrap();
+    let response =
+        peer.call(&FarmTask { node_id: 2, task_size: 3 }).await.unwrap().deserialize().unwrap();
     assert_eq!(response.processed, 30);
 
     drop(peer);
@@ -163,7 +170,9 @@ async fn peer_ends_when_connection_drops() {
     let peer =
         client.connect(bound_addr, "localhost").await.map(Peer::from).expect("Failed to connect");
 
-    assert_eq!(peer.call(&FarmTask { node_id: 1, task_size: 4 }).await.unwrap().processed, 40);
+    let task =
+        peer.call(&FarmTask { node_id: 1, task_size: 4 }).await.unwrap().deserialize().unwrap();
+    assert_eq!(task.processed, 40);
 
     drop(peer);
     drop(client);
