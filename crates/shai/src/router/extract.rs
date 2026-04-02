@@ -58,7 +58,7 @@ pub struct Rpc<M>(pub M);
 
 impl<S: Send + Sync + 'static, M> FromRequest<S> for Rpc<M>
 where
-    M: rpc::Message + rpc::Archive + rpc::Deserialize<rpc::Error>,
+    M: rpc::Message + rpc::Archive + rpc::Deserialize,
 {
     type Reject = rpc::Error;
 

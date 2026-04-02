@@ -148,16 +148,17 @@ where
     }
 }
 
-pub trait Deserialize<E>: Archive + Sized {
-    fn deserialize(archived: &Self::Archived) -> Result<Self, E>;
+pub trait Deserialize: Archive + Sized {
+    fn deserialize(archived: &Self::Archived) -> Result<Self, rkyv::rancor::Error>;
 }
 
-impl<T: Archive, E> Deserialize<E> for T
+impl<T: Archive> Deserialize for T
 where
-    T::Archived: for<'a> rkyv::Deserialize<T, rkyv::api::high::HighDeserializer<E>>,
+    T::Archived:
+        for<'a> rkyv::Deserialize<T, rkyv::api::high::HighDeserializer<rkyv::rancor::Error>>,
 {
     #[inline]
-    fn deserialize(archived: &Self::Archived) -> Result<Self, E> {
+    fn deserialize(archived: &Self::Archived) -> Result<Self, rkyv::rancor::Error> {
         rkyv::deserialize(archived)
     }
 }

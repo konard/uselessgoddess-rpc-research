@@ -4,6 +4,8 @@ use std::net::SocketAddr;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
+use rustls::pki_types::CertificateDer;
+
 use crate::router::Router;
 use crate::rpc::{Frame, Trace};
 use crate::transport::{local, quic};
@@ -33,6 +35,14 @@ impl Peer {
             PeerInner::Quic(p) => p.conn.remote_address(),
             PeerInner::Local(p) => p.addr,
         }
+    }
+
+    pub fn certs(&self) -> Option<Vec<CertificateDer<'static>>> {
+        let identity = match &self.inner {
+            crate::peer::PeerInner::Quic(quic::Peer { conn, .. }) => conn.peer_identity()?,
+            crate::peer::PeerInner::Local(_) => return None,
+        };
+        Some(*identity.downcast::<Vec<CertificateDer<'static>>>().ok()?)
     }
 
     pub fn call<'a, M: rpc::Message>(&'a self, req: &'a M) -> CallBuilder<'a, Self, M> {

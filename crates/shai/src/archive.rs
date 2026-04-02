@@ -23,7 +23,7 @@ impl<M: rpc::Archive> Archive<M> {
 
     pub fn deserialize(&self) -> M
     where
-        M: rpc::Deserialize<rpc::Error>,
+        M: rpc::Deserialize,
     {
         M::deserialize(self.deref())
             .expect("structural integrity guaranteed by Archive::new; native conversion failed")
