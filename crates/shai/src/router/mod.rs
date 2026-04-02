@@ -77,8 +77,10 @@ impl<S: Clone + Send + Sync + 'static> tower::Service<Request> for Router<S> {
                     Ok(payload) => frame.payload = payload,
                     Err(err) => {
                         frame.status = Status::from(&err);
-                        if let rpc::Error::Internal(msg) = err {
-                            frame.payload = Bytes::from(msg);
+                        match err {
+                            rpc::Error::Internal(msg) => frame.payload = Bytes::from(msg),
+                            rpc::Error::Reject(rej) => frame.payload = Bytes::from(rej.to_string()),
+                            _ => {}
                         }
                     }
                 }

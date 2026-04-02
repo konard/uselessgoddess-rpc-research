@@ -63,8 +63,7 @@ impl Peer {
     ) -> crate::Result<Archive<M::Response>> {
         let payload = req.serialize_to_bytes().map_err(|_| rpc::Error::Encode)?;
 
-        let frame =
-            Frame::new(M::ID, rpc::Flags::EMPTY, rpc::Status::Ok, payload).with_trace(trace, true);
+        let frame = Frame::new(M::ID, rpc::Status::Ok, payload).with_trace(trace, true);
 
         let frame = match &self.inner {
             PeerInner::Quic(p) => p.exchange_frame(frame).await?,
@@ -161,8 +160,7 @@ where
     fn prepare_frame(&self) -> Result<Frame> {
         let payload = self.req.serialize_to_bytes().map_err(|_| rpc::Error::Encode)?;
 
-        Ok(Frame::new(M::ID, rpc::Flags::EMPTY, rpc::Status::Ok, payload)
-            .with_trace(self.trace, self.sampled))
+        Ok(Frame::new(M::ID, rpc::Status::Ok, payload).with_trace(self.trace, self.sampled))
     }
 
     async fn send_raw(mut self, frame: Frame) -> Result<Frame> {

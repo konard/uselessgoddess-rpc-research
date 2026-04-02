@@ -31,8 +31,8 @@ pub struct Frame {
 }
 
 impl Frame {
-    pub fn new(id: MessageId, flags: Flags, status: Status, payload: Bytes) -> Self {
-        Self { id, flags, status, trace: Trace::none(), payload }
+    pub fn new(id: MessageId, status: Status, payload: Bytes) -> Self {
+        Self { id, flags: Flags::EMPTY, status, trace: Trace::none(), payload }
     }
 
     pub fn with_trace(mut self, trace: Trace, is_sampled: bool) -> Self {
