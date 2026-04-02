@@ -12,7 +12,6 @@ pub fn encode_header(frame: &Frame, payload_len: usize, out: &mut [u8; FrameCode
     out[2] = frame.flags.as_u8();
     out[3] = frame.status.as_u8();
     out[4..8].copy_from_slice(&(payload_len as u32).to_le_bytes());
-    out[8..24].copy_from_slice(frame.trace.as_bytes());
 }
 
 pub struct FrameCodec {
@@ -21,7 +20,8 @@ pub struct FrameCodec {
 
 impl FrameCodec {
     /// ID (2) + Flags (1) + Status (1) + Length (4) + TraceID (16) = 24.
-    pub const HEADER_SIZE: usize = 24;
+    pub const HEADER_SIZE: usize = 8;
+    pub const TRACE_SIZE: usize = 24;
     pub const DEFAULT_MAX_SIZE: usize = 16 * 1024 * 1024;
     pub const DEFAULT_BUFFER_CAPACITY: usize = 256 * 1024;
 
@@ -56,11 +56,17 @@ impl Encoder<Frame> for FrameCodec {
             ));
         }
 
-        dst.reserve(Self::HEADER_SIZE + payload_len);
+        let has_trace = item.flags.has_trace();
+        let header_size = Self::HEADER_SIZE + if has_trace { Self::TRACE_SIZE } else { 0 };
+
+        dst.reserve(header_size + payload_len);
 
         let mut header = [0u8; Self::HEADER_SIZE];
         encode_header(&item, payload_len, &mut header);
         dst.put_slice(&header);
+        if has_trace {
+            dst.put_slice(&item.trace.to_bytes());
+        }
         dst.put(item.payload);
 
         Ok(())
@@ -76,6 +82,9 @@ impl Decoder for FrameCodec {
             return Ok(None);
         }
 
+        let flags = Flags::from_u8(src[2]);
+        let trace_size = if flags.has_trace() { Self::TRACE_SIZE } else { 0 };
+
         let len_bytes: [u8; 4] = src[4..8].try_into().unwrap();
         let payload_len = u32::from_le_bytes(len_bytes) as usize;
 
@@ -86,7 +95,7 @@ impl Decoder for FrameCodec {
             ));
         }
 
-        let frame_len = Self::HEADER_SIZE + payload_len;
+        let frame_len = Self::HEADER_SIZE + trace_size + payload_len;
 
         if src.len() < frame_len {
             src.reserve(frame_len - src.len());
@@ -95,21 +104,19 @@ impl Decoder for FrameCodec {
 
         let mut frame_data = src.split_to(frame_len);
 
-        let id = frame_data.get_u16_le();
-        let flags = frame_data.get_u8();
-        let status = frame_data.get_u8();
+        let id = MessageId::from_u16(frame_data.get_u16_le());
+        let _flags = Flags::from_u8(frame_data.get_u8());
+        let status = Status::from_u8(frame_data.get_u8());
         let _len = frame_data.get_u32_le();
 
-        let mut trace_id = [0u8; 16];
-        frame_data.copy_to_slice(&mut trace_id);
+        let mut trace = Trace::none();
+        if flags.has_trace() {
+            trace.trace_id.copy_from_slice(&frame_data[0..16]);
+            trace.span_id.copy_from_slice(&frame_data[16..24]);
+            frame_data.advance(24);
+        }
 
-        Ok(Some(Frame {
-            id: MessageId::from_u16(id),
-            flags: Flags::from_u8(flags),
-            status: Status::from_u8(status),
-            trace: Trace(trace_id),
-            payload: frame_data.freeze(),
-        }))
+        Ok(Some(Frame { id, flags, status, trace, payload: frame_data.freeze() }))
     }
 }
 
@@ -124,55 +131,56 @@ mod tests {
         let mut codec = FrameCodec::new();
         let mut buffer = BytesMut::new();
 
+        let flags = Flags::from_u8(Flags::HAS_TRACE.as_u8() | Flags::TRACE_SAMPLED.as_u8());
         let original_frame = Frame {
             id: MessageId::from_u16(42),
-            flags: Flags::from_u8(1),
+            flags,
             status: Status::NotFound,
-            trace: Trace([7; 16]),
+            trace: Trace { trace_id: [7; 16], span_id: [7; 8] },
             payload: Bytes::from_static(b"hello world"),
         };
         codec.encode(original_frame.clone(), &mut buffer).unwrap();
 
-        assert_eq!(buffer.len(), 24 + 11);
+        assert_eq!(buffer.len(), 8 + 24 + 11);
 
         let decoded_frame = codec.decode(&mut buffer).unwrap().expect("Frame should be complete");
 
         assert_eq!(decoded_frame.id.as_u16(), 42);
-        assert_eq!(decoded_frame.flags.as_u8(), 1);
+        assert_eq!(decoded_frame.flags, flags);
         assert_eq!(decoded_frame.status, Status::NotFound);
-        assert_eq!(decoded_frame.trace, Trace([7; 16]));
+        assert_eq!(decoded_frame.trace, Trace { trace_id: [7; 16], span_id: [7; 8] },);
         assert_eq!(decoded_frame.payload.as_ref(), b"hello world");
 
         assert!(buffer.is_empty());
     }
 
-    #[test]
-    fn codec_fragmented_decode() {
-        let mut codec = FrameCodec::new();
-        let mut buffer = BytesMut::new();
+   #[test]
+fn codec_fragmented_decode() {
+    let mut codec = FrameCodec::new();
+    let mut buffer = BytesMut::new();
 
-        let original_frame = Frame {
-            id: MessageId::from_u16(100),
-            flags: Flags::from_u8(0),
-            status: Status::Ok,
-            trace: Trace::none(),
-            payload: Bytes::from_static(b"chunked payload"),
-        };
+    let original_frame = Frame {
+        id: MessageId::from_u16(100),
+        flags: Flags::from_u8(0),
+        status: Status::Ok,
+        trace: Trace::none(),
+        payload: Bytes::from_static(b"chunked payload"),
+    };
 
-        let mut temp = BytesMut::new();
-        codec.encode(original_frame, &mut temp).unwrap();
+    let mut temp = BytesMut::new();
+    codec.encode(original_frame, &mut temp).unwrap();
+    
+    buffer.extend_from_slice(&temp[0..4]);
+    let res = codec.decode(&mut buffer).unwrap();
+    assert!(res.is_none(), "Should wait for header bytes");
 
-        buffer.extend_from_slice(&temp[0..10]);
-        let res = codec.decode(&mut buffer).unwrap();
-        assert!(res.is_none(), "Should wait for more bytes");
+    buffer.extend_from_slice(&temp[4..12]);
+    let res = codec.decode(&mut buffer).unwrap();
+    assert!(res.is_none(), "Should wait for payload bytes");
 
-        buffer.extend_from_slice(&temp[10..24]);
-        let res = codec.decode(&mut buffer).unwrap();
-        assert!(res.is_none(), "Should wait for payload bytes");
+    buffer.extend_from_slice(&temp[12..]);
+    let decoded_frame = codec.decode(&mut buffer).unwrap().unwrap();
 
-        buffer.extend_from_slice(&temp[24..]);
-        let decoded_frame = codec.decode(&mut buffer).unwrap().unwrap();
-
-        assert_eq!(decoded_frame.payload.as_ref(), b"chunked payload");
-    }
+    assert_eq!(decoded_frame.payload.as_ref(), b"chunked payload");
+}
 }

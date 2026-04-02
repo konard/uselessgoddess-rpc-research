@@ -103,7 +103,7 @@ async fn quic_e2e_rpc() {
         client.connect(bound_addr, "localhost").await.map(Peer::from).expect("Failed to connect");
 
     let request = FarmTask { node_id: 1, task_size: 5 };
-    let trace = Trace([7u8; 16]);
+    let trace = Trace { trace_id: [7; 16], span_id: [7; 8] };
 
     let response = peer.request_raw(&request, trace).await.unwrap().deserialize().unwrap();
     assert_eq!(response.processed, 50);

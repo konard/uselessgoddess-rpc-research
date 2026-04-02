@@ -46,11 +46,12 @@ async fn not_found() {
     let router = Router::new(Arc::new(()));
     let peer: Peer = local::Peer::new().into();
 
+    let trace = Trace { trace_id: [0xdd; 16], span_id: [0xff; 8] };
     let ghost_frame =
         rpc::Frame::new(MessageId::request(999), Flags::EMPTY, Status::Ok, Bytes::new())
-            .with_trace(Trace([1; 16]));
+            .with_trace(trace, true);
     let response = router.oneshot(Request { peer, frame: ghost_frame }).await.unwrap();
 
     assert_eq!(response.status, Status::NotFound);
-    assert_eq!(response.trace, Trace([1; 16]));
+    assert_eq!(response.trace, trace);
 }

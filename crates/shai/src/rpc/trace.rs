@@ -1,7 +1,10 @@
 use std::fmt;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Trace(pub [u8; 16]);
+pub struct Trace {
+    pub trace_id: [u8; 16],
+    pub span_id: [u8; 8],
+}
 
 impl Default for Trace {
     fn default() -> Self {
@@ -10,34 +13,38 @@ impl Default for Trace {
 }
 
 impl Trace {
-    pub const fn new(bytes: [u8; 16]) -> Self {
-        Self(bytes)
-    }
-
     pub const fn none() -> Self {
-        Self([0; 16])
+        Self { trace_id: [0; 16], span_id: [0; 8] }
     }
 
-    pub const fn as_bytes(&self) -> &[u8; 16] {
-        &self.0
+    #[inline(always)]
+    pub const fn is_none(&self) -> bool {
+        u128::from_ne_bytes(self.trace_id) == 0 && u64::from_ne_bytes(self.span_id) == 0
     }
 
-    #[cfg(feature = "uuid")]
-    pub fn uuid() -> Self {
-        Self(uuid::Uuid::new_v4().into_bytes())
+    #[inline]
+    pub fn to_bytes(self) -> [u8; 24] {
+        let mut buf = [0u8; 24];
+        buf[0..16].copy_from_slice(&self.trace_id);
+        buf[16..24].copy_from_slice(&self.span_id);
+        buf
     }
 }
 
 impl fmt::Display for Trace {
-    fn fmt(&self, fmt: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.0 == [0; 16] {
-            return fmt.write_str("none");
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.is_none() {
+            return f.write_str("none");
         }
 
-        let [a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p] = self.0;
-        write!(
-            fmt,
-            "{a:02x}{b:02x}{c:02x}{d:02x}-{e:02x}{f:02x}-{g:02x}{h:02x}-{i:02x}{j:02x}-{k:02x}{l:02x}{m:02x}{n:02x}{o:02x}{p:02x}",
-        )
+        for byte in self.trace_id {
+            write!(f, "{:02x}", byte)?;
+        }
+        f.write_str("-")?;
+        for byte in self.span_id {
+            write!(f, "{:02x}", byte)?;
+        }
+
+        Ok(())
     }
 }

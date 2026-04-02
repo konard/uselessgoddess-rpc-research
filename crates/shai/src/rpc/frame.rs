@@ -36,6 +36,8 @@ pub struct Flags(u8);
 
 impl Flags {
     pub const EMPTY: Self = Self(0);
+    pub const HAS_TRACE: Self = Self(1 << 0);
+    pub const TRACE_SAMPLED: Self = Self(1 << 1);
 
     pub fn as_u8(self) -> u8 {
         self.0
@@ -43,6 +45,14 @@ impl Flags {
 
     pub fn from_u8(value: u8) -> Self {
         Self(value)
+    }
+
+    pub fn has_trace(self) -> bool {
+        self.0 & Self::HAS_TRACE.0 != 0
+    }
+
+    pub fn is_sampled(self) -> bool {
+        self.0 & Self::TRACE_SAMPLED.0 != 0
     }
 }
 

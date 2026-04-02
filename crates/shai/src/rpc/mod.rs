@@ -35,8 +35,14 @@ impl Frame {
         Self { id, flags, status, trace: Trace::none(), payload }
     }
 
-    pub fn with_trace(mut self, trace: Trace) -> Self {
+    pub fn with_trace(mut self, trace: Trace, is_sampled: bool) -> Self {
+        let mut flags = self.flags.as_u8() | Flags::HAS_TRACE.as_u8();
+        if is_sampled {
+            flags |= Flags::TRACE_SAMPLED.as_u8();
+        }
+        self.flags = Flags::from_u8(flags);
         self.trace = trace;
+
         self
     }
 }

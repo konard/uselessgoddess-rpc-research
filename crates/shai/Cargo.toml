@@ -23,10 +23,13 @@ rustc-hash = { version = "2.1" }
 parking_lot = { version = "0.12" }
 
 uuid = { version = "1.23", features = ["v4"], optional = true }
+opentelemetry = { version = "0.31", optional = true }
+tracing-opentelemetry = { version = "0.32", optional = true }
 
 [features]
 default = ["macros", "uuid"]
 macros = ["shai-macros"]
+opentelemetry = ["dep:opentelemetry", "dep:tracing-opentelemetry"]
 
 [dev-dependencies]
 criterion = { workspace = true }

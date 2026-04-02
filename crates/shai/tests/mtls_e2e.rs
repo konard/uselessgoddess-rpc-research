@@ -61,11 +61,9 @@ impl<S: Send + Sync + 'static> FromRequest<S> for VerifiedWorker {
             ))
         })?;
 
-        let entity_cert = certs.first().ok_or_else(|| {
-            rpc::Error::Reject(rpc::Rejection::MissingExtension(
-                "mTLS chain is empty. Invalid TLS state.",
-            ))
-        })?;
+        let entity_cert = certs.first().ok_or(rpc::Error::Reject(
+            rpc::Rejection::MissingExtension("mTLS chain is empty. Invalid TLS state."),
+        ))?;
 
         let mut hasher = DefaultHasher::new();
         entity_cert.as_ref().hash(&mut hasher);

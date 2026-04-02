@@ -46,7 +46,13 @@ impl Peer {
     }
 
     pub fn call<'a, M: rpc::Message>(&'a self, req: &'a M) -> CallBuilder<'a, Self, M> {
-        CallBuilder { service: self.clone(), req, trace: Trace::none(), timeout: None }
+        CallBuilder {
+            service: self.clone(),
+            req,
+            trace: Trace::none(),
+            sampled: false,
+            timeout: None,
+        }
     }
 
     // TODO: make request builder to avooid this explicit trace id
@@ -58,7 +64,7 @@ impl Peer {
         let payload = req.serialize_to_bytes().map_err(|_| rpc::Error::Encode)?;
 
         let frame =
-            Frame::new(M::ID, rpc::Flags::EMPTY, rpc::Status::Ok, payload).with_trace(trace);
+            Frame::new(M::ID, rpc::Flags::EMPTY, rpc::Status::Ok, payload).with_trace(trace, true);
 
         let frame = match &self.inner {
             PeerInner::Quic(p) => p.exchange_frame(frame).await?,
@@ -123,6 +129,7 @@ pub struct CallBuilder<'a, S, M: Message> {
     service: S,
     req: &'a M,
     trace: Trace,
+    sampled: bool,
     timeout: Option<Duration>,
 }
 
@@ -144,9 +151,9 @@ where
 
     #[allow(unexpected_cfgs)]
     pub fn in_context(mut self) -> Self {
-        #[cfg(any(feature = "tracing", true))] // TODO: make tracing optional in future
-        if let Some(trace) = crate::util::current_trace() {
+        if let Some((trace, sampled)) = crate::util::current_trace() {
             self.trace = trace;
+            self.sampled = sampled;
         }
         self
     }
@@ -154,7 +161,8 @@ where
     fn prepare_frame(&self) -> Result<Frame> {
         let payload = self.req.serialize_to_bytes().map_err(|_| rpc::Error::Encode)?;
 
-        Ok(Frame::new(M::ID, rpc::Flags::EMPTY, rpc::Status::Ok, payload).with_trace(self.trace))
+        Ok(Frame::new(M::ID, rpc::Flags::EMPTY, rpc::Status::Ok, payload)
+            .with_trace(self.trace, self.sampled))
     }
 
     async fn send_raw(mut self, frame: Frame) -> Result<Frame> {
@@ -236,6 +244,12 @@ where
     }
 
     pub fn call<'a, M: Message>(&'a self, req: &'a M) -> CallBuilder<'a, S, M> {
-        CallBuilder { service: self.service.clone(), req, trace: Trace::none(), timeout: None }
+        CallBuilder {
+            service: self.service.clone(),
+            req,
+            trace: Trace::none(),
+            sampled: false,
+            timeout: None,
+        }
     }
 }

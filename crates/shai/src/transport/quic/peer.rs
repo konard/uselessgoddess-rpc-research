@@ -24,6 +24,9 @@ async fn write_frame(send: &mut quinn::SendStream, frame: Frame) -> Result<(), E
     let mut header = [0u8; FrameCodec::HEADER_SIZE];
     codec::encode_header(&frame, payload_len, &mut header);
     send.write_all(&header).await?;
+    if frame.flags.has_trace() {
+        send.write_all(&frame.trace.to_bytes()).await?;
+    }
     send.write_chunk(frame.payload).await?;
     send.finish()?;
     Ok(())
