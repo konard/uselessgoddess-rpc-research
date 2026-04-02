@@ -22,7 +22,7 @@ fn encode_quic(frame: Frame) -> ([u8; FrameCodec::HEADER_SIZE], Bytes) {
 
 fn make_frame(payload_size: usize) -> Frame {
     let payload = Bytes::from(vec![0xABu8; payload_size]);
-    Frame::new(MessageId::from_u16(1), Flags::EMPTY, Status::Ok, payload)
+    Frame::new(MessageId::from_u16(1), Status::Ok, payload)
 }
 
 fn bench_frame_encode(c: &mut Criterion) {

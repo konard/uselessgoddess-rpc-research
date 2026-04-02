@@ -5,7 +5,7 @@ use tokio::sync::{mpsc, oneshot};
 use tower::{Service, ServiceExt};
 
 use crate::rpc::Frame;
-use crate::{Error, Extensions, Request, Router};
+use crate::{Error, Request, Router};
 
 type FrameChannel = mpsc::Sender<(Frame, oneshot::Sender<Frame>)>;
 
@@ -13,7 +13,6 @@ type FrameChannel = mpsc::Sender<(Frame, oneshot::Sender<Frame>)>;
 pub struct Peer {
     pub id: u64,
     pub addr: SocketAddr,
-    pub ext: Extensions,
     tx: Option<FrameChannel>,
 }
 
@@ -28,7 +27,6 @@ impl Peer {
         Self {
             id: 0,
             addr: SocketAddr::from(([127, 0, 0, 1], 0)),
-            ext: Extensions::new(),
             tx: None,
         }
     }

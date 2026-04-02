@@ -11,7 +11,6 @@ use tracing::{Instrument, debug, trace_span, warn};
 use super::Error;
 use crate::router::Router;
 use crate::rpc::Frame;
-use crate::transport::Extensions;
 use crate::transport::codec::{self, FrameCodec};
 use crate::{IntoTransport, Request};
 
@@ -124,13 +123,13 @@ impl Endpoint {
 
     pub async fn connect(&self, addr: SocketAddr, name: &str) -> Result<Peer, super::Error> {
         let conn = self.inner.connect(addr, name)?.await?;
-        Ok(Peer { conn, ext: Extensions::new() })
+        Ok(Peer { conn })
     }
 
     /// Accept the next incoming connection. `None` if the endpoint is closed.
     pub async fn accept(&self) -> Option<Result<Peer, super::Error>> {
         let incoming = self.inner.accept().await?;
-        Some(incoming.await.map(|conn| Peer { conn, ext: Extensions::new() }).map_err(Into::into))
+        Some(incoming.await.map(|conn| Peer { conn }).map_err(Into::into))
     }
 
     /// Accept loop with a per-connection [`Peer::serve_incoming`] task. For lifecycle hooks,
@@ -144,7 +143,7 @@ impl Endpoint {
             tokio::spawn(async move {
                 match incoming.await {
                     Ok(conn) => {
-                        let _ = Peer { conn, ext: Extensions::new() }.serve_incoming(router).await;
+                        let _ = Peer { conn }.serve_incoming(router).await;
                     }
                     Err(e) => tracing::error!("Connection failed: {e}"),
                 }
@@ -156,7 +155,6 @@ impl Endpoint {
 #[derive(Clone)]
 pub struct Peer {
     pub conn: quinn::Connection,
-    pub ext: Extensions,
 }
 
 impl Peer {

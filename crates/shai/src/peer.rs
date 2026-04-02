@@ -9,7 +9,7 @@ use rustls::pki_types::CertificateDer;
 use crate::router::Router;
 use crate::rpc::{Frame, Trace};
 use crate::transport::{local, quic};
-use crate::{Archive, Error, Extensions, FromRequest, Message, RequestContext, Result, rpc};
+use crate::{Archive, Error, FromRequest, Message, RequestContext, Result, rpc};
 
 #[derive(Clone)]
 enum PeerInner {
@@ -77,20 +77,6 @@ impl Peer {
         Archive::new(frame.payload).map_err(Into::into)
     }
 
-    fn ext(&self) -> &Extensions {
-        match &self.inner {
-            PeerInner::Quic(p) => &p.ext,
-            PeerInner::Local(p) => &p.ext,
-        }
-    }
-
-    pub fn get_extension<T: Clone + Sync + Send + 'static>(&self) -> Option<T> {
-        self.ext().read().get::<T>().cloned()
-    }
-
-    pub fn insert_extension<T: Clone + Send + Sync + 'static>(&self, val: T) {
-        let _ = self.ext().write().insert(val);
-    }
     pub async fn serve<S>(&self, router: Router<S>) -> crate::Result<()>
     where
         S: Clone + Send + Sync + 'static,

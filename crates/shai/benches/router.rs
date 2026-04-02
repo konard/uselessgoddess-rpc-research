@@ -3,7 +3,7 @@ use std::mem::size_of;
 
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 use shai::extract::*;
-use shai::rpc::{self, Flags, Frame, Message, Status};
+use shai::rpc::{self, Frame, Message, Status};
 use shai::transport::local;
 use shai::{Archive, Peer, Request, Router};
 use tower::{Service, ServiceBuilder, ServiceExt};
