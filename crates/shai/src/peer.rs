@@ -1,6 +1,7 @@
 use std::convert::Infallible;
 use std::io;
 use std::net::SocketAddr;
+use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -9,7 +10,7 @@ use rustls::pki_types::CertificateDer;
 use crate::router::Router;
 use crate::rpc::{Frame, Trace};
 use crate::transport::{local, quic};
-use crate::{Archive, Error, FromRequest, Message, RequestContext, Result, rpc};
+use crate::{Archive, Error, FromRequest, Message, RequestContext, Result, rpc, util};
 
 #[derive(Clone)]
 enum PeerInner {
@@ -20,6 +21,7 @@ enum PeerInner {
 #[derive(Clone)]
 pub struct Peer {
     inner: PeerInner,
+    extensions: Arc<util::Extensions>,
 }
 
 impl Peer {
@@ -35,6 +37,15 @@ impl Peer {
             PeerInner::Quic(p) => p.conn.remote_address(),
             PeerInner::Local(p) => p.addr,
         }
+    }
+
+    pub fn with_extensions(mut self, extensions: util::Extensions) -> Self {
+        self.extensions = Arc::new(extensions);
+        self
+    }
+
+    pub fn extensions(&self) -> &util::Extensions {
+        &self.extensions
     }
 
     pub fn certs(&self) -> Option<Vec<CertificateDer<'static>>> {
@@ -82,9 +93,11 @@ impl Peer {
         S: Clone + Send + Sync + 'static,
     {
         match &self.inner {
-            PeerInner::Quic(p) => {
-                p.clone().serve_incoming(router).await.map_err(crate::Error::transport)
-            }
+            PeerInner::Quic(p) => p
+                .clone()
+                .serve_incoming(self.clone(), router)
+                .await
+                .map_err(crate::Error::transport),
             PeerInner::Local(_) => Ok(()),
         }
     }
@@ -92,13 +105,13 @@ impl Peer {
 
 impl From<quic::Peer> for Peer {
     fn from(peer: quic::Peer) -> Self {
-        Self { inner: PeerInner::Quic(peer) }
+        Self { inner: PeerInner::Quic(peer), extensions: Arc::default() }
     }
 }
 
 impl From<local::Peer> for Peer {
     fn from(sess: local::Peer) -> Self {
-        Self { inner: PeerInner::Local(sess) }
+        Self { inner: PeerInner::Local(sess), extensions: Arc::default() }
     }
 }
 

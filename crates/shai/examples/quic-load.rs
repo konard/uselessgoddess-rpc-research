@@ -89,7 +89,14 @@ async fn main() {
         Router::new(()).route::<SmallReq, _, _>(handle_small).route::<LargeReq, _, _>(handle_large);
 
     tokio::spawn(async move {
-        server.serve(router).await;
+        while let Some(incoming) = server.accept().await {
+            let peer = Peer::from(incoming.unwrap());
+            let router = router.clone();
+
+            tokio::spawn(async move {
+                let _ = peer.serve(router).await;
+            });
+        }
     });
 
     let client_endpoint =

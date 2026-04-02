@@ -7,15 +7,14 @@ use parking_lot::RwLock;
 use rcgen::{Certificate, CertificateParams, KeyPair};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::server::WebPkiClientVerifier;
-use shai::extract::State;
+use shai::extract::{Extension, State};
 use shai::transport::quic;
-use shai::util::HashSet;
-use shai::{Archive, FromRequest, RequestContext, Router, rpc};
+use shai::util::{Extensions, HashSet};
+use shai::{Archive, Peer, Router};
 
 #[shai::message]
 mod farm {
     pub struct Req;
-
     pub struct Res {
         pub success: bool,
     }
@@ -26,7 +25,6 @@ mod bootstrap {
     pub struct Req {
         pub provision_token: String,
     }
-
     pub struct Res {
         pub cert_der: Vec<u8>,
         pub priv_key_der: Vec<u8>,
@@ -47,35 +45,16 @@ pub struct CertState {
     pub workers: RwLock<HashSet<WorkerFingerprint>>,
 }
 
+#[derive(Clone)]
 pub struct VerifiedWorker {
     pub id: WorkerFingerprint,
-}
-
-impl<S: Send + Sync + 'static> FromRequest<S> for VerifiedWorker {
-    type Reject = rpc::Error;
-
-    async fn from_request(ctx: &RequestContext<S>) -> Result<Self, Self::Reject> {
-        let certs = ctx.peer.certs().ok_or({
-            rpc::Error::Reject(rpc::Rejection::MissingExtension(
-                "No mTLS cert found. Anonymous connections not allowed here.",
-            ))
-        })?;
-
-        let entity_cert = certs.first().ok_or(rpc::Error::Reject(
-            rpc::Rejection::MissingExtension("mTLS chain is empty. Invalid TLS state."),
-        ))?;
-
-        let mut hasher = DefaultHasher::new();
-        entity_cert.as_ref().hash(&mut hasher);
-
-        Ok(VerifiedWorker { id: WorkerFingerprint(hasher.finish()) })
-    }
 }
 
 async fn handle_bootstrap(
     State(state): State<Arc<CertState>>,
     req: Archive<bootstrap::Req>,
 ) -> Result<bootstrap::Res, String> {
+    // В реальной жизни здесь будет проверка по БД одноразовых инвайт-токенов
     if req.provision_token != "super-secret-token" {
         return Err("Invalid token".into());
     }
@@ -102,7 +81,7 @@ async fn handle_bootstrap(
 
 async fn handle_farm(
     State(state): State<Arc<CertState>>,
-    worker: VerifiedWorker,
+    Extension(worker): Extension<VerifiedWorker>,
     _req: Archive<farm::Req>,
 ) -> farm::Res {
     if !state.workers.read().contains(&worker.id) {
@@ -190,11 +169,32 @@ async fn mtls_bootstrap() {
         .route::<farm::Req, _, _>(handle_farm);
 
     tokio::spawn(async move {
-        master_endpoint.serve(router).await;
+        while let Some(incoming) = master_endpoint.accept().await {
+            let quic_peer = incoming.expect("Failed to accept connection");
+
+            let mut ext = Extensions::new();
+
+            if let Some(certs) = quic_peer.conn.peer_identity() {
+                if let Ok(certs_der) = certs.downcast::<Vec<CertificateDer<'static>>>() {
+                    if let Some(entity) = certs_der.first() {
+                        let mut hasher = DefaultHasher::new();
+                        entity.as_ref().hash(&mut hasher);
+
+                        ext.insert(VerifiedWorker { id: WorkerFingerprint(hasher.finish()) });
+                    }
+                }
+            }
+
+            let peer = Peer::from(quic_peer).with_extensions(ext);
+            let router = router.clone();
+
+            tokio::spawn(async move {
+                let _ = peer.serve(router).await;
+            });
+        }
     });
 
-    // first stage
-
+    // first stage -- anon client
     let anon_client_config = create_client_config(root_ca_der.clone(), None);
     let anon_endpoint = quic::Endpoint::client(
         SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0)),
@@ -214,8 +214,7 @@ async fn mtls_bootstrap() {
     drop(anon_peer);
     drop(anon_endpoint);
 
-    // second stage
-
+    // sencond stage -- mtls client
     let mtls_client_config = create_client_config(
         root_ca_der,
         Some((bootstrap_res.cert_der, bootstrap_res.priv_key_der)),
@@ -232,8 +231,7 @@ async fn mtls_bootstrap() {
     let farm_res = mtls_peer.call(&farm::Req).await.unwrap().deserialize();
     assert!(farm_res.success, "Worker must have access");
 
-    // third stage
-
+    // third stage -- revoke access
     state.workers.write().clear();
 
     let banned_res = mtls_peer.call(&farm::Req).await.unwrap().deserialize();

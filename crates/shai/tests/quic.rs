@@ -96,7 +96,14 @@ async fn quic_e2e_rpc() {
 
     let router = Router::new(10u64).route::<FarmTask, _, _>(handle);
     tokio::spawn(async move {
-        server.serve(router).await;
+        while let Some(incoming) = server.accept().await {
+            let peer = Peer::from(incoming.unwrap());
+            let router = router.clone();
+
+            tokio::spawn(async move {
+                let _ = peer.serve(router).await;
+            });
+        }
     });
 
     let peer =

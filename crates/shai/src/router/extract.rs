@@ -68,3 +68,15 @@ where
         Ok(Rpc(message))
     }
 }
+
+pub struct Extension<T>(pub T);
+
+impl<S: Send + Sync + 'static, T: Clone + Send + Sync + 'static> FromRequest<S> for Extension<T> {
+    type Reject = rpc::Error;
+
+    async fn from_request(ctx: &RequestContext<S>) -> Result<Self, Self::Reject> {
+        ctx.peer.extensions().get::<T>().cloned().map(Extension).ok_or_else(|| {
+            rpc::Error::Reject(rpc::Rejection::MissingExtension(std::any::type_name::<T>()))
+        })
+    }
+}

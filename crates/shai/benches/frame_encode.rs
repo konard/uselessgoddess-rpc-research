@@ -2,7 +2,7 @@ use std::hint::black_box;
 
 use bytes::{Bytes, BytesMut};
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
-use shai::rpc::{Flags, Frame, MessageId, Status};
+use shai::rpc::{Frame, MessageId, Status};
 use shai::transport::codec::{self, FrameCodec};
 use tokio_util::codec::Encoder;
 

@@ -131,25 +131,6 @@ impl Endpoint {
         let incoming = self.inner.accept().await?;
         Some(incoming.await.map(|conn| Peer { conn }).map_err(Into::into))
     }
-
-    /// Accept loop with a per-connection [`Peer::serve_incoming`] task. For lifecycle hooks,
-    /// prefer [`Self::accept`] and spawning yourself.
-    pub async fn serve<S>(&self, router: Router<S>)
-    where
-        S: Clone + Send + Sync + 'static,
-    {
-        while let Some(incoming) = self.inner.accept().await {
-            let router = router.clone();
-            tokio::spawn(async move {
-                match incoming.await {
-                    Ok(conn) => {
-                        let _ = Peer { conn }.serve_incoming(router).await;
-                    }
-                    Err(e) => tracing::error!("Connection failed: {e}"),
-                }
-            });
-        }
-    }
 }
 
 #[derive(Clone)]
@@ -171,11 +152,14 @@ impl Peer {
     }
 
     /// Runs until the QUIC connection is closed. Does not spawn; use `tokio::spawn` if needed.
-    pub async fn serve_incoming<S>(self, router: Router<S>) -> Result<(), Error>
+    pub async fn serve_incoming<S>(
+        self,
+        wrapper: crate::Peer,
+        router: Router<S>,
+    ) -> Result<(), Error>
     where
         S: Clone + Send + Sync + 'static,
     {
-        let peer = crate::Peer::from(self.clone());
         let span = trace_span!("quic_peer", peer_id = self.conn.stable_id() as u64);
 
         async move {
@@ -192,7 +176,7 @@ impl Peer {
                     }
                 };
 
-                let (peer, router) = (peer.clone(), router.clone());
+                let (peer, router) = (wrapper.clone(), router.clone());
                 tokio::spawn(
                     serve_incoming_stream(router, peer, send_stream, recv_stream)
                         .instrument(tracing::Span::current()),
