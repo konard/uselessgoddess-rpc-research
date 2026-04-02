@@ -54,7 +54,7 @@ use std::error::Error as StdError;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("Error - status: {status:?}, details: {payload:?}")]
+    #[error("Error - status: {status:?}, details: {:?}", self.as_details())]
     Status { status: rpc::Status, payload: bytes::Bytes },
 
     #[error("RPC error: {0}")]
@@ -65,6 +65,18 @@ pub enum Error {
 }
 
 impl Error {
+    pub fn details(&self) -> Option<&str> {
+        if let Error::Status { payload, .. } = self {
+            std::str::from_utf8(payload).ok()
+        } else {
+            None
+        }
+    }
+
+    fn as_details(&self) -> &str {
+        self.details().unwrap_or("<binary payload or empty>")
+    }
+
     pub fn transport<E>(err: E) -> Self
     where
         E: StdError + Send + Sync + 'static,

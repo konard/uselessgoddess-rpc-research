@@ -31,11 +31,11 @@ fn bench_router_throughput(c: &mut Criterion) {
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
 
     let router = Router::new(100u64).route::<SmallRequest, _, _>(bench_handler);
-    let app = ServiceBuilder::new().concurrency_limit(1024).service(router);
+    let app = ServiceBuilder::new().service(router);
 
     let payload =
         rpc::Serialize::serialize_to_bytes(&SmallRequest { id: 42, data: [1u8; 32] }).unwrap();
-    let frame = Frame::new(SmallRequest::ID, Flags::EMPTY, Status::Ok, payload);
+    let frame = Frame::new(SmallRequest::ID, Status::Ok, payload);
     let peer: Peer = local::Peer::new().into();
 
     let mut group = c.benchmark_group("RPC Router");
