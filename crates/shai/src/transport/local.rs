@@ -52,11 +52,12 @@ impl Peer {
 
         let peer = crate::Peer::from(self.clone());
 
+        let mut set = tokio::task::JoinSet::new();
         tokio::spawn(async move {
             while let Some((frame, res_tx)) = rx.recv().await {
                 let peer = peer.clone();
                 let mut svc = router.clone();
-                tokio::spawn(async move {
+                set.spawn(async move {
                     if let Ok(svc) = svc.ready().await
                         && let Ok(frame) = svc.call(Request { peer, frame }).await
                     {
@@ -64,6 +65,8 @@ impl Peer {
                     }
                 });
             }
+
+            set.join_all().await;
         });
 
         self
