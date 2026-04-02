@@ -4,6 +4,9 @@ use std::pin::Pin;
 
 pub use extensions::Extensions;
 
+pub type HashMap<K, V> = rustc_hash::FxHashMap<K, V>;
+pub type HashSet<V> = rustc_hash::FxHashSet<V>;
+
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 use crate::rpc;

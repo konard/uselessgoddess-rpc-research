@@ -11,8 +11,9 @@ pub use extract::FromRequest;
 
 use crate::Request;
 use crate::rpc::{self, Flags, MessageId, Status};
+use crate::util::HashMap;
 
-type Routes<S> = rustc_hash::FxHashMap<MessageId, Arc<dyn context::ErasedHandler<S>>>;
+type Routes<S> = HashMap<MessageId, Arc<dyn context::ErasedHandler<S>>>;
 
 #[derive(Clone)]
 pub struct Router<S> {
