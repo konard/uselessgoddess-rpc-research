@@ -1,5 +1,6 @@
 use std::io;
 use std::net::SocketAddr;
+use std::time::Duration;
 
 use futures::StreamExt;
 use quinn::ConnectionError;
@@ -42,13 +43,17 @@ async fn serve_incoming_stream<S>(
 {
     let mut framed_recv = FramedRead::new(recv, FrameCodec::new());
 
-    let frame = match framed_recv.next().await {
-        Some(Ok(f)) => f,
-        Some(Err(e)) => {
+    let frame = match tokio::time::timeout(Duration::from_secs(5), framed_recv.next()).await {
+        Ok(Some(Ok(f))) => f,
+        Ok(Some(Err(e))) => {
             tracing::warn!(error = %e, "failed to decode incoming frame");
             return;
         }
-        None => return,
+        Ok(None) => return,
+        Err(_) => {
+            tracing::warn!("stream read timeout (Slowloris protection)");
+            return;
+        }
     };
 
     process_rpc_frame(router, peer, send, frame).await;
